@@ -1,0 +1,40 @@
+{
+  "name": "freeaimastering-engine",
+  "version": "2026.12.3",
+  "description": "Rule-based mastering engine of freeaimastering.com: loudness (ITU-R BS.1770), true-peak limiting, EQ to measured genre targets, compression, clipping. Pure JavaScript, no dependencies; runs in a Web Worker or in Node.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "fam-master": "bin/fam-master.mjs"
+  },
+  "exports": {
+    "./*": "./dsp/*"
+  },
+  "files": [
+    "dsp/",
+    "bin/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wsieroci/freeaimastering-engine.git"
+  },
+  "homepage": "https://www.freeaimastering.com/how-ai-mastering-works",
+  "keywords": [
+    "mastering",
+    "audio",
+    "loudness",
+    "lufs",
+    "true-peak",
+    "limiter",
+    "dsp"
+  ]
+}

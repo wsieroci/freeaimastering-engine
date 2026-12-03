@@ -1,0 +1,923 @@
+// The mastering engine: analyse -> decide -> process. Deterministic, pure JS, runs in a Web Worker or in Node.
+import { mcos, mexp, mlog10, mlog2, mpow, msin } from './m.js';
+import { biquad, biquadDb, applyCascade, lowpassZP, filtfilt } from './filters.js';
+import { measureLoudness, hopEnergies, integratedFromHops, shortTermFromHops, lraFromShortTerm, kEnergy, hopEnergiesGained, kWeighting } from './loudness.js';
+import { peakEnvelope, truePeak, truePeakNear, toDb } from './truepeak.js';
+import { analyseSpectrum, levelStats, waveformPeaks, clipStats, BANDS } from './analysis.js';
+import { autoThreshold, compress, limiterGain, softClip, scOffset, releaseBuffers, deEss } from './dynamics.js';
+import { targetProfile, GENRES, budgetFor } from './presets.js';
+import { applyFades } from './edit.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export const MIN_FS = 8000, MIN_SECONDS = 3, SILENT_LUFS = -60;
+
+// Refuse inputs the engine cannot master meaningfully, with a message a musician understands.
+export class InputError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+export function checkInput(channels, fs) {
+  if (!channels || !channels.length || !channels[0].length) throw new InputError('empty', 'This file has no audio in it.');
+  if (!(fs >= MIN_FS)) throw new InputError('rate', `The sample rate is ${Math.round(fs)} Hz. We need at least 8 kHz – export the file again at 44.1 or 48 kHz.`);
+  if (channels[0].length / fs < MIN_SECONDS) throw new InputError('short', 'This file is shorter than 3 seconds – too short to measure loudness. Upload the whole song.');
+  for (const x of channels) for (let i = 0; i < x.length; i++) if (!Number.isFinite(x[i])) throw new InputError('nan', 'This file contains invalid samples (not numbers). Export it again from your DAW.');
+}
+
+export function analyse(channels, fs) {
+  const loud = measureLoudness(channels, fs);
+  // one pass for the sample peak and RMS, shared by the true-peak meter and the clipping check
+  const { peak, ...ls } = levelStats(channels);
+  const tp = truePeak(channels, 24, 7.5, peak);
+  return { fs, channels: channels.length, seconds: channels[0].length / fs, lufs: loud.integrated, lra: loud.lra, stMax: loud.shortTermMax, mMax: loud.momentaryMax,
+    tpDb: toDb(tp), ...ls, spectrum: analyseSpectrum(channels, fs), shortTerm: loud.shortTerm, clip: clipStats(channels, fs, peak) };
+}
+
+export function checkAnalysis(an) {
+  if (!(an.lufs > SILENT_LUFS)) throw new InputError('silent', `This file is silent or almost silent (${Number.isFinite(an.lufs) ? an.lufs.toFixed(1) + ' LUFS' : 'no measurable loudness'}). Raising it to a streaming level would only amplify noise – check that you exported the right track.`);
+}
+
+// ---------- EQ decisions ----------
+const EQ_BANK = [[ 'lowshelf', 45, 0.7 ], [ 'peak', 80, 1.1 ], [ 'peak', 160, 1.1 ], [ 'peak', 300, 1.1 ], [ 'peak', 600, 1.1 ], [ 'peak', 1200, 1.1 ],
+  [ 'peak', 2400, 1.1 ], [ 'peak', 4800, 1.1 ], [ 'peak', 9000, 1.1 ], [ 'highshelf', 13000, 0.7 ]];
+
+// Desired correction per band (dB) from the measured spectrum vs. a target (genre curve or a reference track).
+export function correctionCurve(measured, target, strength, opt = {}) {
+  const nb = BANDS.length, d = new Array(nb).fill(0);
+  // level alignment: median difference 100 Hz - 8 kHz (robust against one strong bump)
+  const diffs = []; for (let b = 0; b < nb; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && measured[b] > -100) diffs.push(measured[b] - target[b]);
+  diffs.sort((a, b) => a - b);
+  const off = diffs.length ? (diffs.length % 2 ? diffs[(diffs.length - 1) / 2] : 0.5 * (diffs[diffs.length / 2 - 1] + diffs[diffs.length / 2])) : 0;
+  for (let b = 0; b < nb; b++) d[b] = measured[b] > -100 ? measured[b] - target[b] - off : 0;
+  // split the difference into a broad part (2-octave Gaussian smoothing) and local bumps (mud, harshness, boom)
+  // bands below 35 Hz / above 16 kHz and absent content do not steer the broad estimate
+  const use = d.map((v, b) => BANDS[b] >= 35 && BANDS[b] <= 16000 && measured[b] > -100);
+  const dc = d.map(v => clamp(v, -6, 8));
+  const smooth = arr => arr.map((_, b) => { let s = 0, w = 0; for (let k = -9; k <= 9; k++) { const j = b + k; if (j < 0 || j >= nb || !use[j]) continue; const wk = mexp(-0.5 * (k / 4) ** 2); s += wk * arr[j]; w += wk; } return w ? s / w : 0; });
+  // robust broad estimate: clip bumps down to the running estimate twice, so a resonance does not lift its own baseline
+  let broad = smooth(dc);
+  for (let it = 0; it < 2; it++) broad = smooth(dc.map((v, b) => Math.min(v, broad[b] + 0.5)));
+  const local = d.map((v, b) => v - broad[b]);
+  const lsm = local.map((v, b) => 0.25 * (local[b - 1] ?? v) + 0.5 * v + 0.25 * (local[b + 1] ?? v));
+  const soft = (v, dead) => Math.sign(v) * Math.max(0, Math.abs(v) - dead);
+  const maxBoost = opt.maxBoost ?? 2.5, maxCut = opt.maxCut ?? 3.5, dead = opt.dead ?? 0.75;
+  const kL = strength / 0.6, kB = opt.reference ? strength : 0.35 * strength / 0.6;
+  return d.map((v, b) => {
+    const f = BANDS[b];
+    if (f < Math.max(30, opt.minF || 0) || f > 17000) return 0;   // nothing below the clean-up high-pass
+    if (v < -8 && !opt.reference) return 0;            // content simply absent there: boosting would only lift noise
+    // a local deviation opposite in sign to the total one is only the skirt of a neighbouring bump: ignore it
+    // Cut narrow bumps firmly; fill narrow dips only gently (an engineer cuts resonances and boosts broadly).
+    const loc = Math.sign(lsm[b]) === Math.sign(d[b]) ? lsm[b] : 0;
+    const locC = loc > 0 || opt.reference ? 1.3 * kL * soft(loc, dead) : 0.4 * kL * soft(loc, 2.0);
+    let c = -(locC + kB * soft(broad[b], opt.reference ? dead : 2.0));
+    const edge = f < 50 || f > 12000;
+    c = clamp(c, -(edge ? maxCut * 0.6 : maxCut), edge ? maxBoost * 0.4 : maxBoost);
+    return c;
+  });
+}
+
+// Fit the fixed filter bank to the desired dB curve (Gauss-Newton with a small ridge penalty).
+export function fitEq(desired, fs, caps = { cut: 3.5, boost: 2.5 }) {
+  const BANK = EQ_BANK.filter(([, fc]) => fc < 0.42 * fs);   // low sample rates: drop filters near or above Nyquist
+  const K = BANK.length, idx = BANDS.map((f, b) => b).filter(b => BANDS[b] >= 30 && BANDS[b] <= 16000 && BANDS[b] < fs / 2.2);
+  const g = BANK.map(([, fc]) => { let best = 0, bd = 1e9; idx.forEach(b => { const dd = Math.abs(mlog2(BANDS[b] / fc)); if (dd < bd) { bd = dd; best = b; } }); return desired[best] * 0.7; });
+  const resp = gains => idx.map(b => gains.reduce((s, gk, k) => s + (Math.abs(gk) < 1e-4 ? 0 : biquadDb(biquad(BANK[k][0], fs, BANK[k][1], gk, BANK[k][2]), fs, BANDS[b])), 0));
+  for (let it = 0; it < 6; it++) {
+    const r0 = resp(g), e = idx.map((b, i) => desired[b] - r0[i]);
+    const J = [];
+    for (let k = 0; k < K; k++) { const g2 = g.slice(); g2[k] += 0.25; const r1 = resp(g2); J.push(r1.map((v, i) => (v - r0[i]) / 0.25)); }
+    // normal equations (J^T J + l I) dg = J^T e
+    const A = Array.from({ length: K }, (_, a) => Array.from({ length: K }, (_, c) => J[a].reduce((s, v, i) => s + v * J[c][i], 0) + (a === c ? 1.5 : 0)));
+    const y = J.map(row => row.reduce((s, v, i) => s + v * e[i], 0));
+    const dg = solve(A, y);
+    for (let k = 0; k < K; k++) g[k] = clamp(g[k] + dg[k], -caps.cut, caps.boost);
+  }
+  // no fitted filter exceeds the caps the report states; neither does the summed response at any band
+  const r = resp(g); let worst = 1; idx.forEach((b, i) => { const v = r[i]; if (v < -caps.cut - 0.05) worst = Math.min(worst, caps.cut / -v); if (v > caps.boost + 0.05) worst = Math.min(worst, caps.boost / v); });
+  if (worst < 1) for (let k = 0; k < K; k++) g[k] *= worst;
+  return BANK.map(([type, fc, Q], k) => ({ type, fc, Q, gain: Math.round(g[k] * 100) / 100 }));
+}
+
+function solve(A, y) {
+  const n = y.length, M = A.map((r, i) => [...r, y[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    const d = M[c][c] || 1e-12;
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / d; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => r[n] / (r[i] || 1e-12));
+}
+
+export function eqResponse(filters, fs, freqs) {
+  filters = filters.filter(Boolean);
+  return freqs.map(f => filters.reduce((s, q) => s + (q.gain === 0 && q.type !== 'highpass' ? 0 : biquadDb(designOf(q, fs), fs, f)), 0));
+}
+const designOf = (q, fs) => biquad(q.type, fs, q.fc, q.gain || 0, q.Q);
+
+// Correction from a measured genre profile: only the part of the deviation that lies OUTSIDE the range released
+// tracks of that genre occupy (25th..75th percentile per band) is corrected. A kick-heavy 80 Hz that sits inside the
+// genre's range is left alone; a 300 Hz build-up beyond it is reduced. Returns dB per band and the per-band excess.
+export function profileCorrection(measured, prof, strength, opt = {}) {
+  const nb = BANDS.length, med = prof.med;
+  const diffs = []; for (let b = 0; b < nb; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && measured[b] > -100) diffs.push(measured[b] - med[b]);
+  diffs.sort((x, y) => x - y);
+  const off = diffs.length ? (diffs.length % 2 ? diffs[(diffs.length - 1) / 2] : 0.5 * (diffs[diffs.length / 2 - 1] + diffs[diffs.length / 2])) : 0;
+  const dev = new Array(nb).fill(0), ex = new Array(nb).fill(0);
+  for (let b = 0; b < nb; b++) {
+    if (!(measured[b] > -100)) continue;
+    const d = measured[b] - med[b] - off; dev[b] = d;
+    // (opt.wideTop: 1.3x wider tolerance above 6 kHz, the review's PRO-06 proposal for "Any genre" – tried 2026-12-03 and NOT
+    // used: it also removed small top cuts that the tone tests rely on (verify.py dull/harsh fell below 1 dB of correction);
+    // the TOP_CUT cap below does the job alone)
+    const tol = (opt.tol ?? 0.8) * (BANDS[b] >= 6000 && opt.wideTop ? 1.3 : 1), up = Math.max(0.5, tol * (prof.hi[b] - med[b])), dn = Math.max(0.5, tol * (med[b] - prof.lo[b]));
+    ex[b] = d > up ? d - up : d < -dn ? d + dn : 0;
+  }
+  // light smoothing across neighbouring bands (filters are about 1 octave wide anyway)
+  const sm = ex.map((v, b) => 0.25 * (ex[b - 1] ?? v) + 0.5 * v + 0.25 * (ex[b + 1] ?? v));
+  const maxBoost = opt.maxBoost ?? 2.5, maxCut = opt.maxCut ?? 3.5;
+  // real harshness = an excess of at least 2 dB somewhere in 3-5 kHz; only then may the top (>= 6 kHz) be cut by more than
+  // TOP_CUT dB (pro review PRO-06: the profile correction took 2-5 dB off 6-16 kHz of bright trap/EDM mixes – "8 kHz cut")
+  const harsh = BANDS.some((f, b) => f >= 3000 && f <= 5100 && ex[b] >= 2);
+  const corr = sm.map((v, b) => {
+    const f = BANDS[b];
+    if (f < Math.max(30, opt.minF || 0) || f > Math.min(16000, opt.fs ? opt.fs * 0.4 : 16000)) return 0;
+    if (!(measured[b] > -100) || dev[b] < -12) return v > 0 ? -Math.min(maxCut, v * strength) : 0;   // absent content: never boost noise
+    let c = v > 0 ? -1.1 * strength * v : -0.7 * strength * v;     // cut excess firmly, fill a lack gently
+    const edge = f < 50 || f > 12000;
+    const cut = f >= 6000 && !harsh && !opt.noTopCap ? Math.min(TOP_CUT, maxCut) : maxCut;
+    return clamp(c, -(edge ? Math.min(cut, maxCut * 0.6) : cut), edge ? maxBoost * 0.4 : maxBoost);
+  });
+  return { corr, dev, excess: ex, off, harsh };
+}
+
+// ---------- decisions ----------
+export function decide(an, s, ref) {
+  const fs = an.fs;
+  const prof = s.profileOverride || targetProfile(s.genre);
+  let corr, target, dev = null, excess = null, harsh = true;
+  const minF = (s.hp || 25) * 1.6;
+  // an input that already looks mastered (loud and dense) gets level and true peak only, plus a very light EQ
+  const plr = an.tpDb - an.lufs;
+  // reference track (musician score M1, 2026-12-01): by default it sets the TONE only – the chosen loudness target and the
+  // normal loud path stay. Its loudness (and the reference-style glue rule) apply only when s.refLoud is on. s.refStrength
+  // (0..1, default 0.6) scales how much of the measured difference the EQ corrects; 0 = no reference EQ at all.
+  const refL = !!(ref && s.refLoud), refK = ref ? clamp(s.refStrength ?? 0.6, 0, 1) : 0;
+  const mastered = !refL && an.lufs > -11 && plr < 9.5;
+  // "do no harm" (pro review PRO-04, 2026-12-03): a file that is already within 1 LU of the target and no denser than the
+  // target allows (PLR at most the ceiling-to-target distance + 1.5 dB) – typically our own master fed back in, or a mix
+  // with a limiter on the bus – gets level and ceiling only: no glue, fast compressor, clipper, leveller or clean-up
+  // high-pass, EQ at 35 %. Mastering a master again then changes (almost) nothing.
+  const atTarget = !refL && !mastered && Math.abs(an.lufs - s.lufs) <= 1.0 && plr <= (s.tp - s.lufs) + 1.5;
+  // ... and a file that is already limited to this ceiling (true peak within 0.35 dB under it, the loudest 1 % of its 10 ms
+  // peaks within 1.2 dB of each other – a limiter's flat top) but quieter than the target: our own "best clean master" fed
+  // back in, or a master someone stopped early on purpose. Pushing it would only add another layer of limiting, so it keeps
+  // its level and gets the ceiling only. A peak-normalised mix (few peaks near the top, spread several dB) is not caught.
+  const limitedBelow = !refL && !mastered && !atTarget && an.tpDb >= s.tp - 0.35 && an.tpDb <= s.tp + 0.05 && (an.clip ? an.clip.topSpreadDb : 99) <= 1.2 && an.lufs < s.lufs - 1;
+  const keep = atTarget || limitedBelow, light = mastered || keep;
+  // clipped: flat-topped runs only (third review: overs are intact audio in float/lossy files, see clipStats)
+  const clipped = !!(an.clip && an.clip.clipPerMin > 3);
+  // (third review D4, tried 2026-11-30: treating a flat top – the loudest 1 % of 10 ms peaks within 0.3 dB, clipStats
+  // topSpreadDb – as "loud parts already limited" also caught loops with identical hits: the pilot-tone test signal and
+  // the review's clean 808 loop read 0.0 dB. Not used; master() falls back to gain + limiter instead, see there.)
+  if (ref) {
+    target = ref.spectrum.bands;
+    corr = refK > 0.005 ? correctionCurve(an.spectrum.bands, target, refK, { maxBoost: REF_CAPS.boost, maxCut: REF_CAPS.cut, dead: 0.75, reference: true, minF }) : new Array(BANDS.length).fill(0);
+  } else {
+    target = prof.med;
+    // tolerance: 80 % of the genre's interquartile half-width; 60 % for 'any genre', whose pooled range also holds the
+    // differences BETWEEN genres and would otherwise excuse real problems
+    const r = profileCorrection(an.spectrum.bands, prof, s.eqStrength * (keep ? 0 : mastered ? 0.35 : 1), { minF, fs, tol: prof.key === 'all' ? 0.6 : 0.8 });
+    corr = r.corr; dev = r.dev; excess = r.excess; harsh = r.harsh;
+  }
+  // bass-driven genres (hip hop, trap, EDM): the measured profiles come from freely licensed releases, which carry less
+  // sub and 808 than chart releases – cut at most 1.5 dB below 125 Hz there
+  if (!ref && s.monoMode === 'eager') for (let b = 0; b < BANDS.length; b++) if (BANDS[b] < 125 && corr[b] < -1.5) corr[b] = -1.5;
+  const tr = !!s.transparent && !ref;   // Transparent style (PRO-07): loudness and ceiling only
+  // a file at the target / already limited (PRO-04) gets no EQ at all: 35 % still moved bands by up to 2.4 dB on a second pass
+  let corrective = (ref && refK <= 0.005) || tr || keep ? [] : fitEq(corr, fs, ref ? REF_CAPS : PROFILE_CAPS).filter(q => Math.abs(q.gain) >= 0.3);
+  // bass-to-mid tilt of the corrective EQ (63-100 Hz against the median of 250 Hz-2 kHz) is capped at -2.5 dB: on
+  // sub-heavy mixes a bass cut plus a mid boost plus the limiter took up to 6 dB off 80 Hz against the mids (third review
+  // D7). The bass cuts are scaled down until the tilt is within the cap; the bass keeping after the dynamics holds the rest.
+  // (-2 dB was tried: more sub reaches the clipper and the pilot-tone IM test at -11 fails, -30.6 dB.)
+  if (!ref && corrective.length) corrective = capBassTilt(corrective, fs, -2.5);
+  // the fitted filters may still sum to more than TOP_CUT dB at 6-13 kHz (the 4.8 kHz and 9 kHz bells overlap): scale the
+  // top cuts down until they do not, unless the mix is really harsh (PRO-06)
+  if (!ref && !harsh && corrective.length) corrective = capTopCut(corrective, fs, -TOP_CUT);
+  // style tone controls + plain-language revisions on top (shelf corners kept well below Nyquist)
+  const tone = [];
+  let bright = s.brightness; if (s.brightCap !== undefined && s.brightCap !== null) bright = Math.min(bright, s.brightCap);
+  const lsF = Math.min(220, fs * 0.3), hsF = Math.min(6500, fs * 0.35);
+  if (Math.abs(s.warmth) > 0.02) tone.push({ type: 'lowshelf', fc: lsF, Q: 0.6, gain: Math.round(s.warmth * 2.5 * 100) / 100, role: 'warmth' });
+  const hs = bright * 2.5 - Math.max(0, s.warmth) * 0.8;
+  if (Math.abs(hs) > 0.05) tone.push({ type: 'highshelf', fc: hsF, Q: 0.6, gain: Math.round(hs * 100) / 100, role: 'brightness' });
+  for (const q of s.userEq || []) if (q && q.fc < fs * 0.42 && Math.abs(q.gain) > 0.05) tone.push({ type: q.type || 'peak', fc: q.fc, Q: q.Q || 0.9, gain: clamp(q.gain, -6, 6), role: q.role || 'revision' });
+  // clean-up high-pass only when it has something to remove (pro review PRO-05, 2026-12-03): energy below its frequency
+  // within HP_SUB_DB of the whole mix, or a DC offset above HP_DC_DB. Before, it always ran – and a minimum-phase high-pass
+  // at 25 Hz alone raised the true peak of dense, released tracks by +0.3 ... +3.2 dB (8 tracks, median +1.2), i.e. about
+  // 1 dB more limiting before anything else happened. The level the filter sees is read from the measured spectrum.
+  const subDb = an.spectrum.sub ? an.spectrum.sub[s.hp] ?? an.spectrum.sub[Object.keys(an.spectrum.sub).reduce((a, k) => (Math.abs(k - s.hp) < Math.abs(a - s.hp) ? +k : a), 25)] : 0;
+  const hpNeeded = !!s.hp && !keep && (subDb > HP_SUB_DB || (an.dcDb ?? -200) > HP_DC_DB);
+  const hp = hpNeeded ? { type: 'highpass', fc: s.hp, Q: Math.SQRT1_2, gain: 0, role: 'clean-up', subDb } : null;
+  // dense inputs (PLR < 12 dB): the whole EQ stage runs zero-phase (forward + backward with half-gain filters: the same
+  // magnitude, no phase rotation), so filtering cannot pile the peaks up before the limiter
+  const zeroPhase = plr < ZP_PLR;
+  // dynamics: adapt to how compressed the mix already is (PLR = true peak - integrated loudness)
+  let glue = s.glue;
+  if (!refL) { if (plr < 8) glue = 0; else if (plr < 9.5) glue *= 0.4; else if (plr < 11) glue *= 0.7; else if (plr > 16) glue *= 1.25; }
+  else { const rplr = ref.tpDb - ref.lufs; glue = clamp(s.glue + (plr - rplr) * 0.3, 0.5, 4); }
+  if (light || clipped || tr) glue = 0;
+  // dynamics class from the measurement (pro review PRO-03, 2026-12-03): with "Any genre" a very dynamic mix (PLR >= 20 dB
+  // or LRA >= 12 LU – acoustic, jazz, classical, film) is treated like the soft class (no fast compressor, small clipper
+  // budget), from PLR >= 23 dB and LRA >= 12 LU like classical, and the glue compressor works at half its depth. Only
+  // numbers we already measure; no genre guessing. A chosen genre keeps its own class.
+  let cls = s.cls || 'any', dynCls = null;
+  if (cls === 'any' && !refL && (plr >= 20 || an.lra >= 12)) { dynCls = plr >= 23 && an.lra >= 12 ? 'classical' : 'soft'; cls = dynCls; glue *= 0.5; }
+  // a very dynamic mix with "Any genre" also gets a gentler limiter (DYN_LIM = 4 dB on the loud peaks, single peaks 2 dB more)
+  // and a glue range of 1.5 dB: on 20 such songs the stages together took up to 25 dB at -14 before (3 dB for the classical
+  // class was tried: 3 songs that already stopped short ended 3.6-4.3 LU quieter still)
+  const attackMs = 8 + s.punch * 40;              // longer attack lets transients through = more punch
+  // glue detector (pro review PRO-02, 2026-12-03): 25 ms RMS and 400-500 ms release (before: 8 ms, 150-250 ms), so it
+  // rides passages instead of snapping back after every kick. A slower detector (150 ms) pumped even less but no longer
+  // shaved the kick before the limiter: the clipper took over and the pilot-tone IM test at -11 failed (-28.7 dB); 25 ms
+  // is the slowest that keeps it (<= -34 dB) together with the limiter share below.
+  const lufs = refL ? clamp(ref.lufs, -20, -7) : limitedBelow ? Math.round(an.lufs * 100) / 100 : s.lufs;
+  const widthFactor = 0.7 + s.width * 0.6;        // 0.5 -> 1.0 (unchanged)
+  // mono low end: 'eager' genres (hip hop, trap, EDM) when the bass carries a lot of side signal; everything else only
+  // when the low end is partly out of phase (low-band correlation < 0.3) or nearly as loud in the side as in the centre
+  // (side within 4 dB) – spaced-pair and wide piano recordings (side typically 10+ dB down) keep their bass
+  const sp = an.spectrum, lowCorr = sp.lowCorr ?? 1;
+  const autoMono = an.channels > 1 && (s.monoMode === 'eager' ? sp.sideLowRatioDb > -12 || lowCorr < 0.3 : lowCorr < 0.3 || sp.sideLowRatioDb > -4);
+  let width = an.channels > 1 ? widthFactor : 1;
+  if (sp.corr < 0.2 && width > 1) width = 1;                              // do not widen a mix that is already phasey
+  // gain-reduction budget for the loud path (clipper depth, leveller lift, transient gate) by genre class and target
+  const bud = budgetFor(cls, lufs);
+  const clipMax = (light || dynCls === 'classical' ? 0 : (s.clipMaxOv ?? bud.clipMax) * (s.clipScale ?? 1)) * (clipped ? 0.5 : 1);
+  return { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS,
+    lufs, tp: s.tp, monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
+    limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: 90,
+    clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6),
+    refLoud: refL, refStrength: ref ? refK : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? REF_CAPS : null, eqCaps: ref ? REF_CAPS : PROFILE_CAPS };
+}
+// EQ caps the report states (dB): profile correction and reference matching
+export const PROFILE_CAPS = { cut: 3.5, boost: 2.5 }, REF_CAPS = { cut: 5, boost: 4 };
+
+// Bass-to-mid tilt of an EQ (dB): mean response at 63/80/100 Hz minus the median response from 250 Hz to 2 kHz.
+export function bassTilt(filters, fs) {
+  const lo = eqResponse(filters, fs, [63, 80, 100]), mid = eqResponse(filters, fs, [250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000]).sort((a, b) => a - b);
+  return (lo[0] + lo[1] + lo[2]) / 3 - 0.5 * (mid[4] + mid[5]);
+}
+// PRO-06 (2026-12-03): cuts at 6 kHz and above are limited to TOP_CUT dB unless 3-5 kHz has a real excess (>= 2 dB).
+export const TOP_CUT = 1.5;
+function capTopCut(filters, fs, cap) {
+  // the deepest point of the summed response over 6.3-12.5 kHz (all top bands, not only 8-10 kHz: the 13 kHz shelf alone
+  // took up to 1.9 dB)
+  const top = fl => Math.min(...eqResponse(fl, fs, [6300, 8000, 10000, 12500].filter(f => f < fs * 0.42)));
+  if (!(top(filters) < cap)) return filters;
+  const scaled = k => filters.map(q => (q.fc >= 4800 && q.gain < 0 ? { ...q, gain: Math.round(q.gain * k * 100) / 100 } : q));
+  let lo = 0, hi = 1;
+  for (let it = 0; it < 10; it++) { const k = 0.5 * (lo + hi); if (top(scaled(k)) < cap) hi = k; else lo = k; }
+  return scaled(lo).filter(q => Math.abs(q.gain) >= 0.3);
+}
+function capBassTilt(filters, fs, cap) {
+  if (!(bassTilt(filters, fs) < cap)) return filters;
+  const scaled = k => filters.map(q => (q.fc <= 160 && q.gain < 0 ? { ...q, gain: Math.round(q.gain * k * 100) / 100 } : q));
+  let lo = 0, hi = 1;
+  for (let it = 0; it < 10; it++) { const k = 0.5 * (lo + hi); if (bassTilt(scaled(k), fs) < cap) hi = k; else lo = k; }
+  return scaled(lo).filter(q => Math.abs(q.gain) >= 0.3);
+}
+
+// ---------- processing ----------
+function progress(cb, stage, p) { if (globalThis.FAM_DEBUG) { const t = performance.now(); if (p === 1 || stage === 'loudness') console.log('T', stage, p.toFixed ? p.toFixed(2) : p, Math.round(t - (globalThis.FAM_T || t))); globalThis.FAM_T = t; } if (cb) cb(stage, p); }
+
+export const MAX_PREGAIN_DB = 30;
+// Fast compressor range (dB above its planned depth). Third review: depth + 3 dB everywhere. Owner 2026-12-01: the -9
+// masters of round 2 (uncapped fast compressor) were approved by listening, so targets of -9 LUFS or louder (the Loud
+// target, or the slider) on beat-driven genres (cls 'drums': hip hop, trap, EDM, pop, rock, metal, lo-fi) get a larger,
+// still finite range; -14, -11, the genre
+// defaults and the soft/classical/voice classes keep depth + 3 dB. Chosen on the dev set (see CLAUDE.md).
+export const FAST_RANGE = 3, FAST_RANGE_LOUD = 8;
+// Glue compressor range (dB above its planned depth), pro review PRO-03 (2026-12-03): same rule as the fast compressor.
+export const GLUE_RANGE = 3;
+// PRO-02: the low band is limited on its own also without a deficit when the final limiter would need more than this (dB)
+export const LOW_NEED = 1.5;
+// PRO-03: limiter cap (dB on the loud peaks) for very dynamic mixes with "Any genre"
+export const DYN_LIM = 5;
+// Glue detector (PRO-02): RMS window and base release (ms; + (1 - punch) x 100 ms). Before 2026-12-03: 8 ms and 150 ms.
+export const GLUE_RMS_MS = 25, GLUE_RELEASE = 400;
+// Share of its cap the limiter is planned to take before the clipper and the fast compressor are sized (0.8 before
+// 2026-12-03). PRO-02: 0.9 at targets between -12 and -9 LUFS – the limiter's own headroom is used before transients are
+// clipped (the clipper under every kick was a main source of 2.5-7 kHz modulation at -11). -14 and -9 keep 0.8 (on the
+// dev set 0.9 at -9 lost 2 of 9 hits).
+export const LIM_SHARE = 0.8, LIM_SHARE_11 = 0.9;
+// Fast compressor depth at targets between -12 and -9 LUFS (PRO-02): at most 2.5 dB. On the dev beat songs its 1 ms attack
+// caused the worst pumping at -11 (trap 148406: 7 dB of fast compression, 2.5-7 kHz modulation 10.9 dB); capped, the
+// clipper takes that share. Loud -9 keeps its larger range (owner listening decision 2026-12-01).
+export const FAST_MAX_11 = 2.5;
+// The clipper's products must stay this far under the signal in every octave from 2 kHz up (softClip hfGuardDb). Chosen
+// before any run (third review): noise 15 dB under a band raises it by 0.14 dB; the review measured +5 to +9.5 dB.
+export const HF_GUARD_DB = -15;
+
+// Step 1 of the render, in place: clean-up high-pass + corrective EQ + tone (minimum-phase biquads). Exported for the
+// quality gate (tests/quality/hp_peaks.mjs measures what this stage does to the true peak).
+export function eqStage(ch, fs, dec, onProgress) {
+  const nc = ch.length;
+  if (dec.zeroPhase) {
+    // forward + backward: the high-pass as designed (its magnitude squared: 4th order, -6 dB at fc), every gain filter at
+    // half its gain (twice half the gain in dB = the planned gain at the centre)
+    const half = q => biquad(q.type, fs, q.fc, (q.gain || 0) / 2, q.Q);
+    const cascade = [...(dec.hp ? [designOf(dec.hp, fs)] : []), ...dec.corrective.map(half), ...dec.tone.map(half)];
+    if (cascade.length) for (let c = 0; c < nc; c++) { ch[c].set(filtfilt(ch[c], cascade)); progress(onProgress, 'eq', (c + 1) / nc); }
+    return ch;
+  }
+  const cascade = [...(dec.hp ? [designOf(dec.hp, fs)] : []), ...dec.corrective.map(q => designOf(q, fs)), ...dec.tone.map(q => designOf(q, fs))];
+  for (let c = 0; c < nc; c++) { applyCascade(ch[c], cascade); progress(onProgress, 'eq', (c + 1) / nc); }
+  return ch;
+}
+// PRO-05 thresholds: high-pass when the energy below its frequency is above HP_SUB_DB (dB re the whole mix) or the DC
+// offset above HP_DC_DB (dBFS); zero-phase EQ below ZP_PLR dB peak-to-loudness ratio.
+// PRO-15: stereo image drift (dB of side/mid energy ratio) that is corrected, and where the correction aims
+export const SM_DRIFT = 1.2, SM_AIM = 0.6;
+// side/mid energy ratio of a stereo signal, dB (full band, as the pro gate measures it)
+export function sideMidDb(ch) {
+  const [L, R] = ch; let sm = 0, ss = 0;
+  for (let i = 0; i < L.length; i++) { const m = L[i] + R[i], d = L[i] - R[i]; sm += m * m; ss += d * d; }
+  return 10 * mlog10((ss + 1e-20) / (sm + 1e-20));
+}
+export const HP_SUB_DB = -40, HP_DC_DB = -60, ZP_PLR = 12;
+
+export function render(input, fs, dec, onProgress) {
+  const nc = input.length, n = input[0].length;
+  const ch = input.map(x => Float32Array.from(x));
+  // 1) clean-up high-pass + corrective EQ + tone
+  eqStage(ch, fs, dec, onProgress);
+  // 1b) de-esser (only when asked for: dec.deess = range in dB; idle samples stay bit-identical)
+  const deess = dec.deess > 0.05 ? deEss(ch, fs, dec.deess) : null;
+  // tonal balance after the EQ = what the dynamics must not change (used to keep the bass, step 4d)
+  const specPre = dec.keepBass ? analyseSpectrum(ch, fs, 300).bands : null;
+  // 2) compression (glue with a side-chain high-pass, or 3-band with zero-phase complementary split); none for dense mixes
+  let comp = { avgGr: 0, maxGr: 0, skipped: true };
+  if (dec.multiband) comp = multiband(ch, fs, dec);
+  else if (dec.glue > 0.05) {
+    const { threshold } = autoThreshold(ch, fs, dec.glue, dec.ratio);
+    const scOffsetDb = scOffset(ch, fs, dec.scHz);
+    // range-limited to its planned depth + GLUE_RANGE dB (pro review PRO-03: without a limit the threshold alone let it take
+    // up to 9 dB off a dynamic classical piece whose nominal depth was 1.5 dB)
+    const range = dec.glue + (dec.glueRange ?? GLUE_RANGE);
+    comp = { ...compress(ch, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: dec.attackMs, releaseMs: dec.releaseMs, rmsMs: dec.glueRmsMs ?? 8, scHz: dec.scHz, scOffsetDb, maxGr: range }), threshold, range };
+  }
+  // ---- planning model of the final limiter (2026-11-30) ----
+  // One pass gives the exact 100 ms hop energies (as hopEnergies), the P99.9 of 10 ms sample peaks and a decimated copy
+  // (per D = 64 samples: peak over the channels incl. the half-sample point, and K-weighted energy). modelNeed() runs the real limiter on the
+  // decimated copy to find the pre-gain that reaches the target and returns the gain reduction (P99.9 of 10 ms blocks)
+  // the final limiter would need there – the number every stage before it is sized against. It replaces a fixed
+  // guess of the limiter's own loudness cost (1 dB), which was 2-3 dB too small on dense mixes.
+  const tpTarget = mpow(10, dec.tp / 20);
+  let ceiling = mpow(10, (dec.tp - 0.2) / 20);
+  const gMax = mpow(10, MAX_PREGAIN_DB / 20);
+  const limCap = dec.maxLimGr, clipMax = dec.clipMax || 0;
+  const share = dec.limShare ?? (dec.lufs > -12 && dec.lufs < -9.05 ? LIM_SHARE_11 : LIM_SHARE);   // the stages before the limiter plan to leave it this share of its cap
+  const D = 64, mD = Math.ceil(n / D), modelBuf = new Float32Array(mD), h10 = Math.max(1, Math.round(fs * 0.01));
+  const [kA, kB] = kWeighting(fs);
+  const measure = () => {
+    const pk = new Float32Array(mD), e = new Float32Array(mD), hop = Math.round(fs * 0.1), nh = Math.ceil(n / hop), sums = new Float64Array(nh);
+    const p10 = new Float32Array(Math.ceil(n / h10));
+    for (const x of ch) {
+      let z1a = 0, z2a = 0, z1b = 0, z2b = 0, j = 0, cj = 0, k = 0, ck = 0, ej = 0, pj = 0, pkk = 0, xm1 = 0;
+      for (let h = 0; h < nh; h++) {
+        let acc = 0; const end = Math.min(n, (h + 1) * hop);
+        for (let i = h * hop; i < end; i++) {
+          const v = x[i];
+          const y1 = kA[0] * v + z1a; z1a = kA[1] * v - kA[3] * y1 + z2a; z2a = kA[2] * v - kA[4] * y1;
+          const y2 = kB[0] * y1 + z1b; z1b = kB[1] * y1 - kB[3] * y2 + z2b; z2b = kB[2] * y1 - kB[4] * y2;
+          const q = y2 * y2, av = v < 0 ? -v : v; acc += q;
+          // the planning peak includes the half-sample point (4-tap cubic), where most inter-sample overs sit: the final
+          // limiter works on true peaks, so a sample-peak plan was optimistic on dense, bright material
+          const x1 = i + 1 < n ? x[i + 1] : 0, x2 = i + 2 < n ? x[i + 2] : 0, mid = 0.5625 * (v + x1) - 0.0625 * (xm1 + x2), am = mid < 0 ? -mid : mid;
+          xm1 = v;
+          ej += q; if (av > pj) pj = av; if (am > pj) pj = am; if (av > pkk) pkk = av;
+          if (++cj === D) { e[j] += ej; if (pj > pk[j]) pk[j] = pj; j++; cj = 0; ej = 0; pj = 0; }
+          if (++ck === h10) { if (pkk > p10[k]) p10[k] = pkk; k++; ck = 0; pkk = 0; }
+        }
+        sums[h] += acc;
+      }
+      if (cj) { e[j] += ej; if (pj > pk[j]) pk[j] = pj; }
+      if (ck && pkk > p10[k]) p10[k] = pkk;
+    }
+    // decimated energies are means over their D samples (the loudness of the decimated copy is that of the signal)
+    if (nc === 1) for (let h = 0; h < nh; h++) sums[h] *= 2;
+    { const k = (nc === 1 ? 2 : 1) / D; for (let j = 0; j < mD; j++) e[j] *= k; }
+    const pks = Array.from(p10).filter(v => v > 1e-5).sort((x, y) => x - y);
+    const hops = { sums, hop, n };
+    return { hops, L: integratedFromHops(hops, fs), p999: pks.length ? pks[Math.floor(pks.length * 0.999)] : 1, pk, e };
+  };
+  const modelAt = (st, g) => {
+    const sD = limiterGain(st.pk, g, ceiling, fs / D, { releaseMs: dec.limRelease * 0.75, stats: false }, modelBuf).gain;
+    return integratedFromHops(hopEnergiesGained(st.e, sD, g, fs / D, mD), fs / D);
+  };
+  // returns the gain reduction the limiter needs for the target (dB) and the pre-gain (dB) the model found
+  const modelNeed = st => {
+    let gDb = Math.min(MAX_PREGAIN_DB, dec.lufs - st.L), lo = -Infinity, hi = Infinity, prev = null, gEval = gDb;
+    for (let it = 0; it < 7; it++) {
+      const L = modelAt(st, mpow(10, gDb / 20)), err = dec.lufs - L; gEval = gDb;
+      if (Math.abs(err) < 0.08) break;
+      if (err > 0) { lo = gDb; if (gDb >= MAX_PREGAIN_DB - 1e-6) break; } else hi = gDb;
+      const step = prev && Math.abs(L - prev.L) > 1e-3 ? err * (gDb - prev.g) / (L - prev.L) : err;
+      prev = { g: gDb, L };
+      let gn = Math.min(MAX_PREGAIN_DB, gDb + clamp(step, -12, 12));
+      if (gn <= lo || gn >= hi) gn = Number.isFinite(lo) && Number.isFinite(hi) ? 0.5 * (lo + hi) : gn;
+      gDb = gn;
+    }
+    // (third review D9) the gain and the limiter state returned are the ones last evaluated
+    gDb = gEval;
+    const gr = modelGr();
+    // deficit: what the target needs beyond the loudness the limiter reaches at its planned share of the cap (LU). A
+    // stage before the limiter that takes d dB off the loud peaks lets the gain rise by about d dB at the same limiting,
+    // so each stage is sized against this number (two model runs find the gain where the limiting equals the share)
+    let deficit = 0;
+    if (gr > share * limCap) {
+      let gs = gDb - (gr - share * limCap);
+      modelAt(st, mpow(10, gs / 20));
+      gs += share * limCap - modelGr();
+      deficit = Math.max(0, dec.lufs - modelAt(st, mpow(10, gs / 20)));
+    }
+    return { gr, gDb, deficit };
+  };
+  // P99.9 of the model limiter's gain reduction over 10 ms blocks (dB), for the gain of the last modelAt call
+  const modelGr = () => {
+    const k10 = Math.max(1, Math.round(h10 / D)), mins = [];
+    for (let j = 0; j < mD; j += k10) { let m = 1; for (let k = j; k < Math.min(mD, j + k10); k++) if (modelBuf[k] < m) m = modelBuf[k]; mins.push(m); }
+    mins.sort((x, y) => x - y);
+    return -20 * mlog10(mins[Math.floor(mins.length * 0.001)] || 1);
+  };
+  progress(onProgress, 'dynamics', 1);
+  // 3) stereo: width and mono low end (side minus its zero-phase low-pass = exact complement)
+  const smGate = nc === 2 && !dec.transparent && !dec.atTarget && !dec.limitedBelow && !dec.mastered;
+  const smPre = smGate ? sideMidDb(ch) : 0;
+  if (nc === 2 && (dec.monoBass || Math.abs(dec.width - 1) > 0.01)) {
+    const [L, R] = ch, S = new Float32Array(n);
+    for (let i = 0; i < n; i++) S[i] = 0.5 * (L[i] - R[i]);
+    let lowS = null;
+    if (dec.monoBass) lowS = lowpassZP(S, fs, dec.monoFreq);
+    for (let i = 0; i < n; i++) {
+      const m = 0.5 * (L[i] + R[i]);
+      const s = (lowS ? S[i] - lowS[i] : S[i]) * dec.width;
+      L[i] = m + s; R[i] = m - s;
+    }
+  }
+  progress(onProgress, 'stereo', 1);
+  // the image the master must keep (pro review PRO-15): the input's side/mid energy ratio plus what the stereo stage meant
+  // to change (width, mono low end). The EQ is not counted as intended: a bass cut on a mix whose bass sits in the centre
+  // widens it too, and the gate measures input against output.
+  const smRef = smGate ? sideMidDb(input) + sideMidDb(ch) - smPre : null;
+  // 4) loud path (2026-11-29, second review; planned since 2026-11-30): a staged gain-reduction budget instead of one
+  //    limiter. fast compressor above 120 Hz -> leveller (slow, raises quiet passages only as far as needed) -> low band
+  //    -> transient clipper (8x oversampled, gated) -> bass/top kept -> true-peak limiter with hold + dual release, capped.
+  let st = measure(), hopsIn = st.hops, L0 = st.L, p999 = st.p999;
+  if (!(L0 > -90)) throw new Error('The processed signal is silent.');
+  // `need`: the gain reduction the final limiter would need for the target (planning model above); `deficit`: the
+  // loudness still missing when the limiter works at `share` of its cap – what the stages before it have to make up
+  const loud = !dec.normalize;
+  let plan = loud ? modelNeed(st) : { gr: 0, gDb: dec.lufs - L0, deficit: 0 }, need = plan.gr, deficit = plan.deficit;
+  const remeasure = () => { st = measure(); hopsIn = st.hops; L0 = st.L; p999 = st.p999; if (loud) { plan = modelNeed(st); need = plan.gr; deficit = plan.deficit; } else plan = { gr: 0, gDb: dec.lufs - L0, deficit: 0 }; if (globalThis.FAM_DEBUG) console.log('PLAN need', need.toFixed(2), 'deficit', deficit.toFixed(2), 'gDb', plan.gDb.toFixed(2), 'L0', L0.toFixed(2)); };
+  let bassComp = 0;
+  // 4-) loud targets: a fast peak compressor (1 ms attack, 50 ms release, 4:1) takes the crest off the drums before the
+  //     clipper and the limiter – only as much as the target needs beyond what the limiter (its share) and 70 % of the
+  //     clipper budget can take
+  let fastGr = 0;
+  const fastPass = depth => {
+    // above 120 Hz only (zero-phase complementary split): a fast compressor on the full band would duck the kick and
+    // the 808 under every drum click and take several dB off the bass
+    // in place to save memory: ch becomes the high band, compressed, then the low band is added back
+    const lows = ch.map(x => { const lo = lowpassZP(x, fs, 120); for (let i = 0; i < n; i++) x[i] -= lo[i]; return lo; });
+    const { threshold } = autoThreshold(ch, fs, depth, 4);
+    // range-limited to depth + dec.fastRange dB (third review D1: the threshold alone let it take 9-17 dB off single hits)
+    const range = dec.fastRange ?? FAST_RANGE;
+    const fc = compress(ch, fs, { threshold: threshold + depth * 0.75, ratio: 4, knee: 4, attackMs: 1, releaseMs: 50, rmsMs: 1, maxGr: depth + range });
+    for (let c = 0; c < nc; c++) { const x = ch[c], lo = lows[c]; for (let i = 0; i < n; i++) x[i] += lo[i]; }
+    fastGr += depth;
+    comp = { ...comp, fast: { ...fc, depth: fastGr, range: depth + range } };
+    remeasure();
+  };
+  // (outside beat-driven genres not for less than 1 dB: its 1 ms attack modulates every hit even when its threshold is
+  // high, which costs more than it gains on jazz or folk; in hip hop, trap and EDM it also keeps the 808 level, so
+  // there it starts at 0.2 dB as before)
+  { const fMax = dec.lufs > -12 && dec.lufs < -9.05 ? Math.min(dec.fastGr, FAST_MAX_11) : dec.fastGr;
+    const d = dec.fastGr > 0.2 && !dec.normalize ? Math.min(fMax, deficit - 0.7 * clipMax) : 0; if (d >= (dec.cls === 'drums' ? 0.2 : 1)) fastPass(d); }
+  // 4c-) keep the bass and the top, planned: limiting on bass-heavy material ducks the bass more than the mids (the kick
+  //      and the 808 trigger it), and the fast compressor, the clipper and the limiter all take some air off the top.
+  //      What the stages so far took (spectrum now vs. after the EQ) plus what the final limiter will take (planning
+  //      model: band energies weighted with its gain) is given back with a low shelf (<= 6 dB) and a high shelf
+  //      (<= 2 dB) BEFORE the leveller, the low band and the clipper are sized (they then plan with the bass the master
+  //      will have; since the evening of 2026-11-30 the limiter part is predicted at the gain where it will really end –
+  //      its cap when a deficit is left). Earlier versions measured the bass after a full search and searched again.
+  let topComp = 0, prLow = 0;
+  // only on the loud path (targets above -13 LUFS with the limiter near its cap or stages before it at work); otherwise
+  // the check after the search (4d) is enough and cheaper, and -14 masters keep their tonal balance as before
+  let planned = false;
+  if (specPre && loud && dec.lufs > -13 && (deficit > 0 || fastGr > 0)) {
+    planned = true;
+    // when a deficit is left the limiter will end at its cap, not at the planned share: predict with the model there
+    if (deficit > 0) { let gc = plan.gDb - (need - limCap); modelAt(st, mpow(10, gc / 20)); gc += limCap - modelGr(); modelAt(st, mpow(10, gc / 20)); }
+    // what the stages so far changed: only the fast compressor moves the balance here (the glue compressor's side-chain
+    // ignores the bass, the stereo stage leaves the mid signal alone), so the spectrum is measured only after it ran
+    const now = fastGr > 0 ? analyseSpectrum(ch, fs, 300).bands : null, pr = predictBandLoss(ch, fs, D, modelBuf);
+    prLow = pr.low;
+    const lossLo = (now ? bassLoss(specPre, now) : 0) + pr.low, lossHi = fs > 12000 ? (now ? bassLoss(specPre, now, 4500, 10500) : 0) + pr.high : 0;
+    if (globalThis.FAM_DEBUG) console.log('BAND predicted low', lossLo.toFixed(2), 'high', lossHi.toFixed(2));
+    const sh = [];
+    if (lossLo < -0.4) { bassComp = Math.min(6, -lossLo * 1.3); sh.push(biquad('lowshelf', fs, 130, bassComp, 0.7)); }
+    // two-sided since the third review (D5): where the mids set the peaks the limiter ducks them and the bass rises
+    else if (lossLo > 1) { const up = Math.min(lossLo, (now ? bassRise(specPre, now) : 0) + pr.low); if (up > 1) { bassComp = -Math.min(6, up); sh.push(biquad('lowshelf', fs, 130, bassComp, 0.7)); } }
+    if (lossHi < -0.75) { topComp = Math.min(2, -lossHi); sh.push(biquad('highshelf', fs, Math.min(5000, fs * 0.3), topComp, 0.7)); }
+    // a shelf of a few dB moves the loudness and the peaks only a little: the next stage measures again anyway
+    if (sh.length) { for (const x of ch) applyCascade(x, sh); if (Math.abs(bassComp) > 2 || topComp > 1.5) remeasure(); }
+  }
+  // 4a) leveller first (it adds loudness without raising the loud peaks): at most the deficit
+  let lev = { maxGr: 0, gainDb: 0 };
+  const levNeed = Math.min(dec.levMax || 0, deficit);
+  if (levNeed > 0.2 && !dec.normalize) {
+    lev = leveller(ch, fs, hopsIn, levNeed, dec.levMax, dec.levRatio);
+    if (lev.maxGr > 0) remeasure();
+  }
+  progress(onProgress, 'level', 1);
+  // 4b) low band (< 120 Hz) limited on its own when the bass sets the loud peaks: kick and 808 then no longer make the
+  //      final limiter duck the whole mix (the vocal and the hats stay steady). Clean: hold 20 ms, release 150 ms.
+  let low = { maxGr: 0 };
+  // quick pre-check on the mid signal's low band (one filter run instead of one per channel): when even that is more
+  // than 6 dB under the loud peaks the per-channel low band cannot pass the 4.5 dB gate below
+  const p999lo = () => { const m = new Float32Array(n); for (const x of ch) for (let i = 0; i < n; i++) m[i] += x[i] / nc; const lo = lowpassZP(m, fs, 120), pk = []; for (let i = 0; i < n; i += h10) { let mx = 0; for (let j = i; j < Math.min(n, i + h10); j++) { const a = lo[j] < 0 ? -lo[j] : lo[j]; if (a > mx) mx = a; } if (mx > 1e-5) pk.push(mx); } pk.sort((x, y) => x - y); return pk.length ? pk[Math.floor(pk.length * 0.999)] : 0; };
+  // pro review PRO-02 (2026-12-03): also when the limiter alone would reach the target but needs more than LOW_NEED dB –
+  // then it would duck the whole mix under every kick; the low band takes 60 % of that need instead (with the -1 dBTP
+  // ceiling of PRO-01 there is often no deficit left at -11, and the pilot-tone IM test fell from -34.5 to -33.2 dB)
+  const lowByNeed = deficit <= 0.3 && need > LOW_NEED;
+  if (dec.lowMax > 0.3 && !dec.normalize && (deficit > 0.3 || lowByNeed) && (nc === 1 || p999lo() > p999 * mpow(10, -6 / 20))) {
+    const lows = ch.map(x => { const lo = lowpassZP(x, fs, 120); for (let i = 0; i < n; i++) x[i] -= lo[i]; return lo; });
+    const env = new Float32Array(n); for (const lo of lows) for (let i = 0; i < n; i++) { const a = lo[i] < 0 ? -lo[i] : lo[i]; if (a > env[i]) env[i] = a; }
+    const pk = []; for (let i = 0; i < n; i += h10) { let m = 0; for (let j = i; j < Math.min(n, i + h10); j++) if (env[j] > m) m = env[j]; if (m > 1e-5) pk.push(m); }
+    pk.sort((x, y) => x - y);
+    const pLow = pk.length ? pk[Math.floor(pk.length * 0.999)] : 0;
+    if (globalThis.FAM_DEBUG) console.log("LOW pLow/p999 dB", (20 * mlog10(pLow / p999)).toFixed(2), "need", need.toFixed(2));
+    // only when the low band alone reaches within 4.5 dB of the full-band loud peaks
+    if (pLow > p999 * mpow(10, -4.5 / 20)) {
+      const d = lowByNeed ? Math.min(dec.lowMax, 0.6 * need) : Math.min(dec.lowMax, deficit + 0.4 * limCap);   // bass-led peaks: the low band takes the larger share
+      const lg = limiterGain(env, 1, pLow * mpow(10, -d / 20), fs, { lookaheadMs: 15, holdMs: 20, releaseMs: 150, slowShare: 0.3 });
+      for (let c = 0; c < nc; c++) { const x = ch[c], lo = lows[c], gg = lg.gain; for (let i = 0; i < n; i++) x[i] += lo[i] * gg[i]; }
+      low = { maxGr: lg.maxGr, depth: d };
+      if (globalThis.FAM_DEBUG) console.log('LOWBAND', d.toFixed(2));
+      remeasure();
+    } else for (let c = 0; c < nc; c++) { const x = ch[c], lo = lows[c]; for (let i = 0; i < n; i++) x[i] += lo[i]; }
+  }
+  // 4b') clipper: the deficit that is left, at most clipMax; transients in full,
+  //     sustained peaks by the class's share (clipWMin)
+  let clip = { clipped: 0, maxRed: 0, depth: 0 }, clipStop = false;
+  // the gate leaves sustained peaks partly unclipped, so each pass aims 0.5 dB beyond the deficit; the deficit is
+  // measured again after every pass (also after the bass/top shelves below, which can add a third pass)
+  const clipPass = (extra = 0, wMin = dec.clipWMin || 0) => {
+    const depth = Math.min(clipMax + extra - clip.depth, deficit + 0.5);
+    if (clipStop || dec.normalize || !(deficit > 0.3 && depth > 0.3)) return false;
+    const r = softClip(ch, fs, p999 * mpow(10, -depth / 20), 2, { P: 8, gateLoDb: dec.gateLoDb, gateHiDb: dec.gateHiDb, wMin, hfGuardDb: HF_GUARD_DB });
+    clip = { clipped: clip.clipped + r.clipped, maxRed: Math.max(clip.maxRed, r.maxRed), depth: clip.depth + depth * r.hfScale, hfScale: Math.min(clip.hfScale ?? 1, r.hfScale) };
+    // the guard held this pass back: the top octaves cannot take more clipping, so no further pass (also no rescue)
+    if (r.hfScale < 0.999) clipStop = true;
+    remeasure();
+    if (globalThis.FAM_DEBUG) console.log('CLIPPASS depth', depth.toFixed(2), 'deficit after', deficit.toFixed(2), Math.round(performance.now() - (globalThis.FAM_T || 0)));
+    return true;
+  };
+  if (clipPass()) clipPass();
+  // the low band and the clipper take some bass too (kick transients): checked once more before the search, so the
+  // check after it rarely has to add a shelf and search again
+  if (planned && (clip.depth > 0 || low.maxGr > 0)) {
+    const spNow = analyseSpectrum(ch, fs, 300).bands, left0 = bassLoss(specPre, spNow) + prLow;
+    const left = left0 > 0 ? Math.min(left0, bassRise(specPre, spNow) + prLow) : left0;
+    if (globalThis.FAM_DEBUG) console.log('BASS after clip', left.toFixed(2));
+    const add = left < 0 ? Math.min(6 - bassComp, -left * 1.3) : Math.max(-6 - bassComp, -left);
+    if ((left < -0.5 && add > 0.3) || (left > 1 && add < -0.3)) { bassComp += add; for (const x of ch) applyCascade(x, [biquad('lowshelf', fs, 130, add, 0.7)]); remeasure(); }
+  }
+  progress(onProgress, 'clip', 1);
+  // 4c) loudness: pre-gain + look-ahead true-peak limiter, iterated until the integrated loudness hits the target
+  const out = ch.map(() => new Float32Array(n)), scratch = new Float32Array(n);
+  let p0, gCap, g, lim, Lout, capped = false, hops, iters = 0, limP999 = 0;
+  const prepare = () => {
+    // samples that can never reach the limiter (more than limCap + 10 dB below the loud peaks) skip interpolation
+    const spk = []; for (let i = 0, h = Math.max(1, Math.round(fs * 0.01)); i < n; i += h) { let m = 0; for (const x of ch) for (let j = i; j < Math.min(n, i + h); j++) { const a = x[j] < 0 ? -x[j] : x[j]; if (a > m) m = a; } if (m > 1e-5) spk.push(m); }
+    spk.sort((x, y) => x - y);
+    const floor = spk.length ? spk[Math.floor(spk.length * 0.99)] * mpow(10, -(limCap + 10) / 20) : 0;
+    p0 = peakEnvelope(ch, 16, 7, floor);
+    // caps: the loud peaks (99.9th percentile of 10 ms maxima) get at most limCap dB of limiting, any single peak at most
+    // limCap + 3 dB, and the pre-gain never exceeds +30 dB
+    const hop = Math.max(1, Math.round(fs * 0.01)), pk = [];
+    for (let i = 0; i < n; i += hop) { let m = 0; for (let j = i; j < Math.min(n, i + hop); j++) if (p0[j] > m) m = p0[j]; if (m > 1e-5) pk.push(m); }
+    pk.sort((x, y) => x - y);
+    const pTop = pk.length ? pk[Math.floor(pk.length * 0.999)] : 1, pMax = pk.length ? pk[pk.length - 1] : 1;
+    gCap = Math.min(gMax, ceiling * mpow(10, limCap / 20) / pTop, ceiling * mpow(10, (dec.limSingle ?? limCap + 4) / 20) / pMax);
+    if (globalThis.FAM_DEBUG) console.log('CAPS dB p999', (20 * mlog10(ceiling * mpow(10, limCap / 20) / pTop)).toFixed(2), 'single', (20 * mlog10(ceiling * mpow(10, (dec.limSingle ?? limCap + 4) / 20) / pMax)).toFixed(2), 'pTop-pMax dB', (20 * mlog10(pMax / pTop)).toFixed(2));
+    return pTop;
+  };
+  let pTop = prepare();
+  if (globalThis.FAM_DEBUG) console.log('DBG L0', L0.toFixed(2), 'p999', (20 * mlog10(p999)).toFixed(2), 'need', need.toFixed(2), 'lev', JSON.stringify(lev), 'depth', clip.depth.toFixed(2), 'pTop', (20 * mlog10(pTop)).toFixed(2), 'gCapDb', (20 * mlog10(gCap)).toFixed(2), 'planG', plan.gDb.toFixed(2));
+  // the gain search measures loudness from the K-weighted energy of the limiter input (kEnergy, kept in out[0] until
+  // the output is written) – no output write and no K-filter pass per step; the chosen gain is then rendered and
+  // measured exactly, and corrected with exact steps only if that differs by more than the tolerance
+  let exact = false, slope = 1;
+  const apply = () => {
+    lim = limiterGain(p0, g, ceiling, fs, { releaseMs: dec.limRelease * 0.75, stats: exact }, scratch);
+    if (exact) {
+      for (let c = 0; c < nc; c++) { const x = ch[c], y = out[c], s = lim.gain; for (let i = 0; i < n; i++) y[i] = x[i] * g * s[i]; }
+      hops = hopEnergies(out, fs);
+      Lout = integratedFromHops(hops, fs);
+    } else Lout = integratedFromHops(hopEnergiesGained(out[0], lim.gain, g, fs, n), fs);
+  };
+  // secant iteration inside a bracket [lo, hi] of gains (falls back to bisection when the secant step leaves it)
+  const search = (g0, maxIt) => {
+    g = Math.min(gCap, g0); capped = false;
+    let lo = null, hi = null, prev = null, gA = g;
+    for (let it = 0; it < maxIt; it++) {
+      apply(); iters++; gA = g;
+      if (globalThis.FAM_DEBUG) console.log('IT', exact ? 'exact' : 'fast', 'g', (20 * mlog10(g)).toFixed(2), 'gCap', (20 * mlog10(gCap)).toFixed(2), 'Lout', Lout.toFixed(3));
+      progress(onProgress, 'loudness', Math.min(0.95, iters / 8));
+      const err = dec.lufs - Lout;
+      if (Math.abs(err) < 0.04) break;
+      if (err > 0) { lo = g; if (g >= gCap * 0.9999) { capped = true; break; } } else hi = g;
+      let step = err;
+      if (prev && Math.abs(Lout - prev.L) > 1e-3) { slope = (20 * mlog10(g / prev.g)) / (Lout - prev.L); step = err * slope; }
+      else step = err * slope;
+      prev = { g, L: Lout };
+      let gn = Math.min(gCap, g * mpow(10, clamp(step, -12, 12) / 20));
+      if (lo !== null && hi !== null && (gn <= lo || gn >= hi)) gn = Math.sqrt(lo * hi);
+      g = gn;
+    }
+    // (third review D9) when the loop runs out, the next gain was computed but never rendered: report the rendered one
+    g = gA;
+  };
+  const solveGain = (g0, maxIt) => {
+    kEnergy(ch, fs, out[0]); exact = false; slope = 1;
+    search(g0, maxIt);
+    exact = true; apply(); iters++;
+    const err = dec.lufs - Lout;
+    if (globalThis.FAM_DEBUG) console.log('IT exact g', (20 * mlog10(g)).toFixed(2), 'Lout', Lout.toFixed(3));
+    if (Math.abs(err) >= 0.04 && !(capped && err > 0)) search(g * mpow(10, clamp(err * slope, -3, 3) / 20), 4);
+  };
+  solveGain(mpow(10, plan.gDb / 20), 16);
+  // 4d) keep the bass, checked: the low/mid balance of the master against the one after the EQ. What the planned shelf
+  //     (4c-) did not cover by more than 1 dB is added (total <= 6 dB). The spectrum of the master is kept for the
+  //     result analysis when nothing changes after this point.
+  // 4e) second chance: the planning model reads sample peaks on a decimated copy, so on dense material the real
+  //     (true-peak) limiter reaches its cap a little earlier than planned. When it stops more than 0.45 LU short of the
+  //     target and the clipper has budget left, clip once more by the shortfall (+0.5 dB).
+  //     Both changes are made first and the gain is then searched ONCE more (not once per change).
+  let specOut = null, redo = false;
+  const short = dec.lufs - Lout, wasCapped = capped;
+  if (specPre) {
+    specOut = analyseSpectrum(out, fs);
+    const loss0 = bassLoss(specPre, specOut.bands), loss = loss0 > 0 ? Math.min(loss0, bassRise(specPre, specOut.bands)) : loss0;
+    if (globalThis.FAM_DEBUG) console.log('BASS@lim', loss.toFixed(2), 'HF@lim', bassLoss(specPre, specOut.bands, 4500, 10500).toFixed(2));
+    // what the planned shelf did not cover (by more than 1 dB), or the whole loss when nothing was planned (more than
+    // 0.75 dB, as before 2026-11-30); the total stays <= 6 dB
+    const add = loss < 0 ? Math.min(6 - bassComp, -loss * 1.3) : Math.max(-6 - bassComp, -loss);
+    if ((loss < (planned ? -1 : -0.75) && add > 0.3) || (loss > 1 && add < -0.3)) {
+      bassComp += add;
+      const sh = [biquad('lowshelf', fs, 130, add, 0.7)];
+      for (const x of ch) applyCascade(x, sh);
+      redo = true;
+    }
+  }
+  // 4d') keep the stereo image (pro review PRO-15, 2026-12-03): compression, clipping and limiting duck the centre (kick,
+  //     bass, vocal) more than the sides, so a mix came out up to 3.7 dB wider with the width slider at "unchanged". When the
+  //     side/mid ratio of the master is more than SM_DRIFT dB above the one after the stereo stage, the side signal of the
+  //     limiter input is turned down so the ratio lands SM_AIM dB above it, and the gain is searched once more. Turning the
+  //     side down never raises a peak (max(|L|,|R|) = |M| + |S|), and the mono sum (= M) does not change. Narrowing is left alone.
+  let widthFix = 0, smDrift = null;
+  if (smRef !== null) {
+    smDrift = sideMidDb(out) - smRef;
+    if (smDrift > SM_DRIFT) {
+      widthFix = -(smDrift - SM_AIM);
+      const k = mpow(10, widthFix / 20), [L, R] = ch;
+      for (let i = 0; i < n; i++) { const m = 0.5 * (L[i] + R[i]), s = 0.5 * (L[i] - R[i]) * k; L[i] = m + s; R[i] = m - s; }
+      redo = true;
+    }
+  }
+  // Beat-driven genres (dec.rescueClip > 0) get an extra clip budget here, with sustained peaks clipped almost as hard as
+  // transients (dense hats, claps and 808s are what holds them back): only songs that would otherwise stop short use it.
+  // If the bass shelf above made a song fall short, the second chance runs after that search (at most one more search).
+  const extra = dec.rescueClip || 0;
+  const rescue = sh => {
+    if (!(capped && !dec.normalize && sh > 0.45 && clipMax + extra - clip.depth > 0.3)) return false;
+    remeasure();
+    const before = clip.depth;
+    deficit = Math.max(deficit, sh);
+    // (tried 2026-11-30: using the fast compressor's leftover budget here instead made the bass louder relative to the
+    // rest, the limiter worked harder and the result came out quieter and dirtier – so only the clipper)
+    const ok = clipPass(extra, extra > 0 ? Math.max(dec.clipWMin || 0, dec.rescueWMin || 0) : dec.clipWMin || 0);
+    if (ok && globalThis.FAM_DEBUG) console.log('RESCUE clip', (clip.depth - before).toFixed(2));
+    return ok;
+  };
+  capped = wasCapped;
+  let rescued = rescue(short);
+  if (redo || rescued) {
+    pTop = prepare();
+    solveGain(g, 12);
+    specOut = null;
+    if (!rescued && rescue(dec.lufs - Lout)) { pTop = prepare(); solveGain(g, 12); }
+  }
+  // final limiter: P99.9 of the gain reduction on the loud peaks (what the cap limits)
+  { const a = []; for (let i = 0, h = Math.max(1, Math.round(fs * 0.01)); i < n; i += h) { let m = 1; for (let j = i; j < Math.min(n, i + h); j++) if (lim.gain[j] < m) m = lim.gain[j]; a.push(m); } a.sort((x, y) => x - y); limP999 = -20 * mlog10(a[Math.floor(a.length * 0.001)] || 1); }
+  // 5) verify true peak with the meter; tighten the ceiling if the interpolated peak overshoots
+  // the 4x meter can under-read a continuous-time peak by ~0.1 dB on bright material: keep 0.15 dB of safety
+  const tpSafe = tpTarget * mpow(10, -0.15 / 20);
+  // the meter interpolates only where the limiter's envelope says the output comes within 1 dB of the ceiling
+  const tpOf = () => { const est = scratch2 || (scratch2 = new Float32Array(n)); const s = lim.gain; for (let i = 0; i < n; i++) est[i] = p0[i] * g * s[i]; return truePeakNear(out, est, tpSafe); };
+  let scratch2 = null;
+  let tpOut = tpOf();
+  const tighten = () => { let t = 0; for (let k = 0; k < 3 && tpOut > tpSafe; k++) { ceiling *= tpSafe / tpOut * mpow(10, -0.03 / 20); apply(); tpOut = tpOf(); specOut = null; t++; } return t; };
+  // a tightened ceiling costs loudness: search the gain once more under it (2026-12-03: with the -1 dBTP ceiling a 96 kHz
+  // loud master tightened by 0.2 dB and landed 0.19 LU short without being capped)
+  if (tighten() && !capped && Math.abs(dec.lufs - Lout) >= 0.1) { pTop = prepare(); solveGain(g, 8); tpOut = tpOf(); tighten(); }
+  // 6) output guard: no NaN/Inf, no sample above the ceiling, true peak at or under the target – otherwise scale down
+  let bad = 0;
+  for (const y of out) for (let i = 0; i < n; i++) if (!Number.isFinite(y[i])) { y[i] = 0; bad++; }
+  if (bad > n * nc * 1e-4) throw new Error('The engine produced invalid samples on this file. Please tell us at hello@freeaimastering.com.');
+  if (tpOut > tpSafe || bad) {
+    tpOut = truePeak(out);
+    if (tpOut > tpSafe) { specOut = null; const k = tpSafe / tpOut; for (const y of out) for (let i = 0; i < n; i++) y[i] *= k; tpOut = truePeak(out); hops = hopEnergies(out, fs); Lout = integratedFromHops(hops, fs); }
+  }
+  progress(onProgress, 'verify', 1);
+  const missDb = Lout - dec.lufs;
+  return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
+    gainCapped: capped && g >= gMax * 0.999, lufsOut: Lout, missDb, iters, tpOut: toDb(tpOut), ceilingDb: toDb(ceiling), bestClean: capped ? Lout : null,
+    widthFix, smDrift, smOut: smRef !== null && widthFix ? sideMidDb(out) - smRef : smDrift } };
+}
+
+// What the final limiter will take from the bass and from the top relative to the mids (dB, negative = lost), from the
+// planning model's decimated gain sD (one value per D samples): bands 45-130 Hz, 200 Hz-2 kHz and 4.5-10 kHz of the mid
+// signal, energy weighted with the gain squared.
+function predictBandLoss(ch, fs, D, sD) {
+  const n = ch[0].length, nc = ch.length;
+  // three band-passes run sample by sample (no full-length buffers): 45-130 Hz and 4.5-10 kHz as a high-pass + low-pass
+  // pair, 200 Hz-2 kHz as one constant-gain band-pass; precise enough for an energy ratio
+  const hp = (f) => biquad('highpass', fs, f, 0, Math.SQRT1_2), lp = (f) => biquad('lowpass', fs, Math.min(f, fs * 0.45), 0, Math.SQRT1_2);
+  const w0 = 2 * Math.PI * 632 / fs, al = msin(w0) / (2 * 0.3), a0 = 1 + al;
+  const bpMid = [al / a0, 0, -al / a0, -2 * mcos(w0) / a0, (1 - al) / a0];
+  const nb = fs > 12000 ? 3 : 2, cas = [[hp(45), lp(130)], [bpMid, [1, 0, 0, 0, 0]], [hp(4500), lp(10000)]];
+  const co = Float64Array.from(cas.flat(2)), z = new Float64Array(12);
+  const e0 = [0, 0, 0], e1 = [0, 0, 0];
+  // every other block of 8192 samples is enough for an energy ratio (each starts with 1024 samples of filter warm-up)
+  const BL = 8192, WU = 1024;
+  for (let b0 = 0; b0 < n; b0 += 2 * BL) {
+    z.fill(0);
+    const a0 = Math.max(0, b0 - WU), b1 = Math.min(n, b0 + BL);
+    for (let i = a0; i < b1; i++) {
+      let m = 0; for (let c = 0; c < nc; c++) m += ch[c][i];
+      const use = i >= b0, g = sD[(i / D) | 0], g2 = g * g;
+      for (let k = 0; k < nb; k++) {
+        let v = m;
+        for (let f = 2 * k; f < 2 * k + 2; f++) { const o = 5 * f, y = co[o] * v + z[2 * f]; z[2 * f] = co[o + 1] * v - co[o + 3] * y + z[2 * f + 1]; z[2 * f + 1] = co[o + 2] * v - co[o + 4] * y; v = y; }
+        if (use) { const a = v * v; e0[k] += a; e1[k] += a * g2; }
+      }
+    }
+  }
+  const rel = k => (k < nb && e0[k] > 0 && e1[k] > 0 ? 10 * mlog10(e1[k] / e0[k]) : null);
+  const mid = rel(1); if (mid === null) return { low: 0, high: 0 };
+  return { low: rel(0) === null ? 0 : rel(0) - mid, high: rel(2) === null ? 0 : rel(2) - mid };
+}
+
+// Bass level lost between two spectra (dB, negative = lost): mean change of the 50-125 Hz bands after aligning both on
+// the median of 100 Hz - 8 kHz (the same level-matched view the tests and the report use).
+function bassLoss(pre, post, lo = 45, hi = 130) {
+  const d = []; for (let b = 0; b < BANDS.length; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && pre[b] > -100) d.push(post[b] - pre[b]);
+  d.sort((x, y) => x - y); const off = d.length ? d[d.length >> 1] : 0;
+  let s = 0, k = 0; for (let b = 0; b < BANDS.length; b++) if (BANDS[b] >= lo && BANDS[b] <= hi && pre[b] > -90) { s += post[b] - pre[b] - off; k++; }
+  return k ? s / k : 0;
+}
+// Bass RISE for the two-sided bass keeping (third review D5): the energy-weighted change of the same bands (a near-empty
+// sub band that moves 10 dB does not count), and only the part both views agree on: min(mean-dB view, energy view).
+function bassRise(pre, post) {
+  const d = []; for (let b = 0; b < BANDS.length; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && pre[b] > -100) d.push(post[b] - pre[b]);
+  d.sort((x, y) => x - y); const off = d.length ? d[d.length >> 1] : 0;
+  let e0 = 0, e1 = 0; for (let b = 0; b < BANDS.length; b++) if (BANDS[b] >= 45 && BANDS[b] <= 130 && pre[b] > -90) { e0 += mpow(10, pre[b] / 10); e1 += mpow(10, (post[b] - off) / 10); }
+  const en = e0 > 0 && e1 > 0 ? 10 * mlog10(e1 / e0) : 0;
+  return Math.min(en, bassLoss(pre, post));
+}
+// Leveller: slow gain riding that raises quiet passages toward the loud sections (never above them, never the noise
+// floor), only as much as needed to gain `needDb` of integrated loudness, at most maxDb. Works on 100 ms K-weighted
+// hops with a centred 3 s window; the gain curve is smoothed over about a second. In place. Returns { maxGr, gainDb }.
+export function leveller(ch, fs, hops, needDb, maxDb, ratio = 0.75) {
+  const { sums, hop } = hops, nh = sums.length, n = ch[0].length;
+  if (nh < 40) return { maxGr: 0, gainDb: 0 };
+  const st = new Float64Array(nh); { let s = 0, w = 0; const W = 15; for (let k = 0; k < Math.min(nh, W); k++) { s += sums[k]; w++; }
+    for (let h = 0; h < nh; h++) { if (h + W < nh) { s += sums[h + W]; w++; } if (h - W - 1 >= 0) { s -= sums[h - W - 1]; w--; } st[h] = -0.691 + 10 * mlog10(Math.max(s, 1e-30) / (w * hop)); } }
+  const I0 = integratedFromHops(hops, fs);
+  const g = Array.from(st).filter(v => v > I0 - 20 && v > -70).sort((x, y) => x - y);
+  if (g.length < 10) return { maxGr: 0, gainDb: 0 };
+  const ref = g[Math.floor(g.length * 0.9)];
+  const curve = A => {
+    const up = new Float64Array(nh);
+    for (let h = 0; h < nh; h++) { const w = clamp((st[h] - (ref - 24)) / 6, 0, 1); up[h] = w * Math.min(A * maxDb, ratio * Math.max(0, ref - 1.5 - st[h])); }
+    // Gaussian smoothing (sigma 0.8 s), then the curve may not exceed the unsmoothed one by more than 0.5 dB
+    const sm = new Float64Array(nh), S = 8, ker = []; for (let k = -3 * S; k <= 3 * S; k++) ker.push(mexp(-0.5 * (k / S) ** 2));
+    for (let h = 0; h < nh; h++) { let a = 0, w = 0; for (let k = -3 * S; k <= 3 * S; k++) { const j = h + k; if (j < 0 || j >= nh) continue; a += ker[k + 3 * S] * up[j]; w += ker[k + 3 * S]; } sm[h] = a / w; }
+    return sm;
+  };
+  const gainOf = up => { const s2 = new Float64Array(nh); for (let h = 0; h < nh; h++) s2[h] = sums[h] * mpow(10, up[h] / 10); return integratedFromHops({ sums: s2, hop, n: hops.n }, fs) - I0; };
+  let lo = 0, hi = 1, best = curve(1), gMaxGain = gainOf(best);
+  // not worth flattening the song for less than 0.25 dB of integrated loudness per dB of lift
+  { let m = 0; for (let h = 0; h < nh; h++) if (best[h] > m) m = best[h]; if (m < 0.1 || gMaxGain < 0.25 * m) return { maxGr: 0, gainDb: 0 }; }
+  if (gMaxGain > needDb) { for (let it = 0; it < 10; it++) { const mid = 0.5 * (lo + hi), c = curve(mid), gn = gainOf(c); if (gn > needDb) { hi = mid; best = c; gMaxGain = gn; } else lo = mid; } }
+  let mx = 0; for (let h = 0; h < nh; h++) if (best[h] > mx) mx = best[h];
+  if (mx < 0.1) return { maxGr: 0, gainDb: 0 };
+  // per-sample gain: linear interpolation between hop centres
+  const lin = Float64Array.from(best, v => mpow(10, v / 20));
+  for (const x of ch) for (let i = 0; i < n; i++) { const t = i / hop - 0.5, h0 = Math.max(0, Math.min(nh - 1, Math.floor(t))), h1 = Math.min(nh - 1, h0 + 1), f = clamp(t - h0, 0, 1); x[i] *= lin[h0] + (lin[h1] - lin[h0]) * f; }
+  return { maxGr: mx, gainDb: gMaxGain };
+}
+
+function multiband(ch, fs, dec) {
+  const nc = ch.length, n = ch[0].length;
+  const lows = ch.map(x => lowpassZP(x, fs, 150));
+  const rest = ch.map((x, c) => { const r = new Float32Array(n); for (let i = 0; i < n; i++) r[i] = x[i] - lows[c][i]; return r; });
+  const mids = rest.map(x => lowpassZP(x, fs, 3000));
+  const highs = rest.map((x, c) => { for (let i = 0; i < n; i++) x[i] -= mids[c][i]; return x; });
+  const cfg = [[lows, 1.15, 20, 220], [mids, 1, 12, 160], [highs, 0.9, 5, 100]];
+  const bands = cfg.map(([b, k, att, rel]) => { const { threshold } = autoThreshold(b, fs, dec.glue * k, dec.ratio); return compress(b, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: att + dec.attackMs * 0.3, releaseMs: rel }); });
+  for (let c = 0; c < nc; c++) { const x = ch[c]; for (let i = 0; i < n; i++) x[i] = lows[c][i] + mids[c][i] + highs[c][i]; }
+  return { avgGr: bands.reduce((s, b) => s + b.avgGr, 0) / 3, maxGr: Math.max(...bands.map(b => b.maxGr)), bands };
+}
+
+// Analysis of the rendered result, reusing what the render already measured (hop energies, true peak).
+export function analyseResult(r, fs, before) {
+  const st = shortTermFromHops(r.hops);
+  return { fs, channels: r.channels.length, seconds: before.seconds, lufs: integratedFromHops(r.hops, fs), lra: lraFromShortTerm(st), stMax: Math.max(...st),
+    tpDb: toDb(r.tpLin), ...(({ peak, ...ls }) => ls)(levelStats(r.channels)), spectrum: r.spectrum || analyseSpectrum(r.channels, fs), shortTerm: st };
+}
+
+// Full pipeline: analysis of input (and optional reference), decisions, render, analysis of the result.
+export function master(channels, fs, settings, ref, onProgress) {
+  checkInput(channels, fs);
+  const before = analyse(channels, fs);
+  checkAnalysis(before);
+  progress(onProgress, 'analysis', 1);
+  const { dec, r, after } = masterTake(channels, fs, before, settings, ref, null, onProgress);
+  return { channels: r.channels, before, after, decisions: dec, stats: r.stats };
+}
+
+// One take exactly as the studio makes it (worker-main.js) and the command-line tool (fam-master) – one function, so the
+// two cannot drift apart (2026-12-03: the worker had skipped the fallback below). decide -> render -> fallback -> fades
+// (after the limiter, so nothing reacts to them) -> analysis of the result.
+export function masterTake(channels, fs, before, settings, ref, edit, onProgress) {
+  let dec = decide(before, settings, ref || null);
+  let r = render(channels, fs, dec, onProgress);
+  // never quieter than the input when the target is above it (third review D4): the chain is replaced by gain plus the
+  // limiter (EQ, tone and stereo stay), and the louder of the two masters is kept
+  if (dec.lufs > before.lufs + 0.1) {
+    const L1 = integratedFromHops(r.hops, fs);
+    if (L1 < before.lufs - 0.1) {
+      const dec2 = { ...dec, glue: 0, multiband: false, fastGr: 0, clipMax: 0, rescueClip: 0, levMax: 0, lowMax: 0, fallback: true };
+      const r2 = render(channels, fs, dec2, onProgress);
+      if (integratedFromHops(r2.hops, fs) > L1) { dec = dec2; r = r2; }
+    }
+  }
+  releaseBuffers();
+  if (edit && (edit.fadeIn > 0 || edit.fadeOut > 0)) { applyFades(r.channels, fs, edit.fadeIn, edit.fadeOut); r.hops = hopEnergies(r.channels, fs); r.tpLin = truePeak(r.channels); r.spectrum = null; }
+  return { dec, r, after: analyseResult(r, fs, before) };
+}
+
+export { waveformPeaks, GENRES };
+
+// ---------- loudness normalization only (no EQ, no compression)
+// Default: gain only, never more than the true-peak ceiling allows – if the target is out of reach the file stops at the
+// loudest level it can have WITHOUT limiting (and we say so). With allowLimit the true-peak limiter may take at most 4 dB
+// off any peak (P99.9 and single peaks alike) to get closer.
+export function normalizeDecision(an, lufs, tp, allowLimit = false) {
+  return { corrective: [], tone: [], hp: null, corr: [], target: null, glue: 0, ratio: 1, attackMs: 10, releaseMs: 100, lufs, tp, monoBass: false, autoMono: false, monoFreq: 120, width: 1,
+    limRelease: 150, maxLimGr: allowLimit ? 4 : 0, limSingle: allowLimit ? 4 : 0, multiband: false, plr: an.tpDb - an.lufs, reference: false, mastered: false, clipped: false, clipMax: 0, levMax: 0, keepBass: false, scHz: 0, normalize: true, allowLimit };
+}
+export function normalizeRender(channels, fs, an, lufs, tp, allowLimit, onProgress) {
+  // loudest level without limiting: true peak exactly at the ceiling (0.15 dB safety for inter-sample peaks the meter misses)
+  const cleanMax = an.lufs + (tp - 0.15 - an.tpDb);
+  if (allowLimit && lufs > cleanMax + 0.05) {
+    const r = render(channels, fs, normalizeDecision(an, lufs, tp, true), onProgress);
+    return { ...r, stats: { ...r.stats, cleanMax, limited: r.stats.limMaxGr > 0.01 } };
+  }
+  const gDb = Math.min(lufs, cleanMax) - an.lufs, g = mpow(10, gDb / 20);
+  const out = channels.map(x => { const y = new Float32Array(x.length); for (let i = 0; i < x.length; i++) y[i] = x[i] * g; return y; });
+  const hops = hopEnergies(out, fs), Lout = integratedFromHops(hops, fs), tpLin = truePeak(out);
+  progress(onProgress, 'verify', 1);
+  return { channels: out, hops, tpLin, stats: { comp: { skipped: true }, clip: { clipped: 0, maxRed: 0 }, lev: { maxGr: 0 }, bassComp: 0, limMaxGr: 0, limAvgGr: 0, limFrac: 0, limP999: 0, preGainDb: gDb,
+    capped: lufs > cleanMax + 0.05, gainCapped: false, lufsOut: Lout, missDb: Lout - lufs, iters: 0, tpOut: toDb(tpLin), ceilingDb: tp, bestClean: null, cleanMax, limited: false } };
+}
+
+// ---------- album: one tonal reference and one loudness plan for several songs
+// analyses: analyse() results of every song. The tonal target is the genre profile pulled halfway toward the album's
+// own median spectrum, with a narrower tolerance, so the songs move toward each other without losing the genre range.
+// mode 'album' keeps half of each song's loudness difference to the loudest one (at most 4 dB quieter), 'same' = all on target.
+export function albumPlan(analyses, genre, lufs, mode = 'album') {
+  const prof = targetProfile(genre), nb = BANDS.length;
+  const aligned = analyses.map(a => {
+    const diffs = []; for (let b = 0; b < nb; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && a.spectrum.bands[b] > -100) diffs.push(a.spectrum.bands[b] - prof.med[b]);
+    diffs.sort((x, y) => x - y); const off = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 0;
+    return a.spectrum.bands.map(v => (v > -100 ? v - off : null));
+  });
+  const med = prof.med.map((m, b) => { const v = aligned.map(x => x[b]).filter(x => x !== null).sort((x, y) => x - y); const am = v.length ? v[Math.floor(v.length / 2)] : m; return 0.5 * m + 0.5 * am; });
+  const lo = med.map((m, b) => m - 0.6 * (prof.med[b] - prof.lo[b])), hi = med.map((m, b) => m + 0.6 * (prof.hi[b] - prof.med[b]));
+  const loudest = Math.max(...analyses.map(a => a.lufs));
+  const targets = analyses.map(a => (mode === 'same' ? lufs : lufs + clamp((a.lufs - loudest) * 0.5, -4, 0)));
+  return { profile: { med, lo, hi, n: prof.n, key: prof.key }, targets };
+}

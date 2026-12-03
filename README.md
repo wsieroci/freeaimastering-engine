@@ -1,0 +1,85 @@
+# freeaimastering-engine
+
+The mastering engine of [freeaimastering.com](https://www.freeaimastering.com/) – the code the website runs in your browser,
+here with a command-line tool. Rule-based DSP (an expert system, no machine learning): loudness per ITU-R BS.1770-4,
+EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
+true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
+
+Version 2026.12.3 · engine sha256 `6f6ce5454022` (the hash the website prints in its
+[specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
+
+## Command line
+
+Node 18 or newer, nothing to install:
+
+```
+git clone https://github.com/wsieroci/freeaimastering-engine.git && cd freeaimastering-engine
+node bin/fam-master.mjs mix.wav master.wav                        # Balanced, any genre, -14 LUFS, Auto ceiling -1 dBTP
+node bin/fam-master.mjs mix.wav master.wav --genre hiphop          # the genre's default loudness (-11 LUFS for beat genres)
+node bin/fam-master.mjs mix.wav master.wav --target -11 --style punchy --ceiling -2 --bits 24 --report
+node bin/fam-master.mjs mix.wav master.wav --recall fam1.eyJ...    # the studio's recall string: identical settings
+```
+
+Options: `--target -16|-14|-11|-9|<LUFS>`, `--style balanced|warm|bright|punchy|loud|gentle|transparent`,
+`--genre auto|hiphop|trap|edm|pop|rock|metal|acoustic|lofi|jazz|classical|podcast`, `--ceiling auto|spotify|<dBTP>`
+(Auto = -1 dBTP; spotify = -2 dBTP for masters louder than -14 LUFS), `--bits 16|24|32` (16 = TPDF dither),
+`--trim auto|on|off`, `--fade-in <s>`, `--fade-out <s>`, `--mono auto|on|off`, `--multiband`, `--post-gain <dB>[,<dB>]`,
+`--report` (every stage in words and numbers), `--quiet`. Input: WAV (16/24/32-bit, float) or AIFF, mono or stereo.
+
+### Same output as the browser
+
+`bin/fam-master.mjs` calls the engine exactly as the studio's Web Worker does (`masterTake` in `dsp/master.js`: decisions,
+render, the "never quieter than the input" fallback, fades; the same silence-trim rule; the same WAV writer and dither
+seed). For a WAV input and the same settings, the PCM data of `master.wav` is bit-identical to the WAV the website
+downloads (the website adds tags around it). Two things only the browser does, both recorded in the recall string:
+
+- **Auto ceiling check after encoding**: the studio encodes the master to AAC (Opus in Firefox) with the browser's own
+  encoder and, if that copy peaks above -0.5 dBTP, lowers the whole master by a plain gain. The recall string written
+  into each download carries that gain as `post`; `--recall` (or `--post-gain`) applies it, so the result matches.
+- **MP3 / AAC / Opus export** happen in the browser (LAME and WebCodecs) and are not part of this repository.
+
+## Use the engine in code
+
+```js
+import { decodeWav, encodeWav } from './dsp/wav.js';
+import { master } from './dsp/master.js';
+import { resolveSettings } from './dsp/presets.js';
+const { channels, fs } = decodeWav(arrayBuffer);
+const res = master(channels, fs, resolveSettings('balanced', 'rock', { target: 'competitive' }));
+// res.channels (Float32Array per channel), res.before / res.after (LUFS, true peak, LRA, spectrum), res.decisions, res.stats
+```
+
+## Tests and quality checks
+
+```
+node --test tests/*.test.mjs                        # unit tests (synthetic signals; ffmpeg optional for FLAC checks)
+python3 -m venv .venv && .venv/bin/pip install numpy scipy soundfile pyloudnorm
+.venv/bin/python tests/quality/gen.py out/audio       # synthetic test mixes with known problems
+.venv/bin/python tests/quality/verify.py out/audio out/masters node   # meter vs pyloudnorm, true peak, tone fixes, distortion
+node tests/quality/pump_probe.mjs                     # pumping probe (kick + pad)
+node tests/quality/pro_probes.mjs out/probes && .venv/bin/python tests/quality/pro_probes.py out/probes   # clipper, dither, resampler, true-peak stress
+.venv/bin/python tests/quality/pro_measure.py in.wav master.wav name   # independent meters (16x true peak, codec peaks with ffmpeg/lame/afconvert)
+```
+
+The full 64-song gate of the website (real songs from the Free Music Archive; results in the
+[specification](https://www.freeaimastering.com/how-ai-mastering-works#spec)) uses the same meters; its song audio is
+not redistributed here. Last gate on this engine: -14 LUFS 56/64, genre default 57/64,
+-11 47/64, -9 43/64 within 0.5 LU; 0 true-peak overs (16x).
+
+## What is where
+
+| File | What it does |
+|---|---|
+| `dsp/master.js` | analysis → decisions (`decide`) → render (`render`): EQ, glue, stereo, fast compressor, leveller, low band, clipper, limiter search, checks |
+| `dsp/loudness.js` | ITU-R BS.1770-4 K-weighting, gating, integrated loudness, LRA |
+| `dsp/truepeak.js` | 4x polyphase true-peak meter and the limiter's peak envelope |
+| `dsp/dynamics.js` | compressor, look-ahead true-peak limiter with hold, 8x oversampled soft clipper, de-esser |
+| `dsp/presets.js`, `dsp/profiles.js` | styles, targets, genres; tonal ranges measured from 602 released tracks |
+| `dsp/report.js` | the plain-language report of every decision |
+| `dsp/wav.js`, `dsp/aiff.js`, `dsp/flac.js`, `dsp/resample.js` | file formats (TPDF dither), polyphase resampler |
+
+## Licence
+
+MIT – see `LICENSE`. Every file in this repository is original work of freeaimastering.com, except that `dsp/m.js`
+(deterministic exp/log/sin/cos) follows the algorithms and coefficients of fdlibm, Copyright (C) 1993 Sun Microsystems,
+whose permissive notice is kept in that file. The website's MP3 export uses LAME (LGPL), which is not part of this repository.
