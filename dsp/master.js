@@ -137,8 +137,11 @@ export function profileCorrection(measured, prof, strength, opt = {}) {
   // light smoothing across neighbouring bands (filters are about 1 octave wide anyway)
   const sm = ex.map((v, b) => 0.25 * (ex[b - 1] ?? v) + 0.5 * v + 0.25 * (ex[b + 1] ?? v));
   const maxBoost = opt.maxBoost ?? 2.5, maxCut = opt.maxCut ?? 3.5;
-  // real harshness = an excess of at least 2 dB somewhere in 3-5 kHz; only then may the top (>= 6 kHz) be cut by more than
-  // TOP_CUT dB (pro review PRO-06: the profile correction took 2-5 dB off 6-16 kHz of bright trap/EDM mixes – "8 kHz cut")
+  // real harshness = an excess of at least 2 dB somewhere in 3-5 kHz (reported). Since 2026-12-04 (PRO-06 second step) it
+  // no longer lifts the top cap: cuts at 6 kHz and above stay within TOP_CUT dB on every mix, harshness is corrected below
+  // 6 kHz only (the 2.4 and 4.8 kHz bells). Before, a harsh mix got the full 3.5 dB top cut and 7-8 of 64 songs lost 2-3.6 dB
+  // at 8-10 kHz. (A dynamic 2.8-5.6 kHz de-harsh band was tried on top: no gate gained, the 10 ms distortion proxy – which
+  // reads a moving band gain as distortion – 0.7-1.1 dB worse in median; dropped.)
   const harsh = BANDS.some((f, b) => f >= 3000 && f <= 5100 && ex[b] >= 2);
   const corr = sm.map((v, b) => {
     const f = BANDS[b];
@@ -146,7 +149,7 @@ export function profileCorrection(measured, prof, strength, opt = {}) {
     if (!(measured[b] > -100) || dev[b] < -12) return v > 0 ? -Math.min(maxCut, v * strength) : 0;   // absent content: never boost noise
     let c = v > 0 ? -1.1 * strength * v : -0.7 * strength * v;     // cut excess firmly, fill a lack gently
     const edge = f < 50 || f > 12000;
-    const cut = f >= 6000 && !harsh && !opt.noTopCap ? Math.min(TOP_CUT, maxCut) : maxCut;
+    const cut = f >= 6000 && !opt.noTopCap ? Math.min(TOP_CUT, maxCut) : maxCut;
     return clamp(c, -(edge ? Math.min(cut, maxCut * 0.6) : cut), edge ? maxBoost * 0.4 : maxBoost);
   });
   return { corr, dev, excess: ex, off, harsh };
@@ -156,7 +159,7 @@ export function profileCorrection(measured, prof, strength, opt = {}) {
 export function decide(an, s, ref) {
   const fs = an.fs;
   const prof = s.profileOverride || targetProfile(s.genre);
-  let corr, target, dev = null, excess = null, harsh = true;
+  let corr, target, dev = null, excess = null;
   const minF = (s.hp || 25) * 1.6;
   // an input that already looks mastered (loud and dense) gets level and true peak only, plus a very light EQ
   const plr = an.tpDb - an.lufs;
@@ -189,7 +192,7 @@ export function decide(an, s, ref) {
     // tolerance: 80 % of the genre's interquartile half-width; 60 % for 'any genre', whose pooled range also holds the
     // differences BETWEEN genres and would otherwise excuse real problems
     const r = profileCorrection(an.spectrum.bands, prof, s.eqStrength * (keep ? 0 : mastered ? 0.35 : 1), { minF, fs, tol: prof.key === 'all' ? 0.6 : 0.8 });
-    corr = r.corr; dev = r.dev; excess = r.excess; harsh = r.harsh;
+    corr = r.corr; dev = r.dev; excess = r.excess;
   }
   // bass-driven genres (hip hop, trap, EDM): the measured profiles come from freely licensed releases, which carry less
   // sub and 808 than chart releases – cut at most 1.5 dB below 125 Hz there
@@ -203,8 +206,8 @@ export function decide(an, s, ref) {
   // (-2 dB was tried: more sub reaches the clipper and the pilot-tone IM test at -11 fails, -30.6 dB.)
   if (!ref && corrective.length) corrective = capBassTilt(corrective, fs, -2.5);
   // the fitted filters may still sum to more than TOP_CUT dB at 6-13 kHz (the 4.8 kHz and 9 kHz bells overlap): scale the
-  // top cuts down until they do not, unless the mix is really harsh (PRO-06)
-  if (!ref && !harsh && corrective.length) corrective = capTopCut(corrective, fs, -TOP_CUT);
+  // top cuts down until they do not (PRO-06; since 2026-12-04 also on harsh mixes – see profileCorrection)
+  if (!ref && corrective.length) corrective = capTopCut(corrective, fs, -TOP_CUT);
   // style tone controls + plain-language revisions on top (shelf corners kept well below Nyquist)
   const tone = [];
   let bright = s.brightness; if (s.brightCap !== undefined && s.brightCap !== null) bright = Math.min(bright, s.brightCap);
@@ -244,6 +247,9 @@ export function decide(an, s, ref) {
   // is the slowest that keeps it (<= -34 dB) together with the limiter share below.
   const lufs = refL ? clamp(ref.lufs, -20, -7) : limitedBelow ? Math.round(an.lufs * 100) / 100 : s.lufs;
   const widthFactor = 0.7 + s.width * 0.6;        // 0.5 -> 1.0 (unchanged)
+  // competitive targets (-12 ... -9.05 LUFS, PRO-02 second step 2026-12-04): slower glue, kick-blind side-chain, slower limiter
+  // recovery – see GLUE_RELEASE_11 below
+  const comp11 = lufs > -12 && lufs < -9.05;
   // mono low end: 'eager' genres (hip hop, trap, EDM) when the bass carries a lot of side signal; everything else only
   // when the low end is partly out of phase (low-band correlation < 0.3) or nearly as loud in the side as in the centre
   // (side within 4 dB) – spaced-pair and wide piano recordings (side typically 10+ dB down) keep their bass
@@ -254,9 +260,9 @@ export function decide(an, s, ref) {
   // gain-reduction budget for the loud path (clipper depth, leveller lift, transient gate) by genre class and target
   const bud = budgetFor(cls, lufs);
   const clipMax = (light || dynCls === 'classical' ? 0 : (s.clipMaxOv ?? bud.clipMax) * (s.clipScale ?? 1)) * (clipped ? 0.5 : 1);
-  return { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS,
+  return { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: comp11 ? GLUE_RELEASE_11 : GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS,
     lufs, tp: s.tp, monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
-    limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: 90,
+    limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: comp11 ? GLUE_SC_11 : 90, limSlow: comp11 ? LIM_SLOW_11 : null,
     clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6),
     refLoud: refL, refStrength: ref ? refK : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? REF_CAPS : null, eqCaps: ref ? REF_CAPS : PROFILE_CAPS };
 }
@@ -272,8 +278,8 @@ export function bassTilt(filters, fs) {
 export const TOP_CUT = 1.5;
 function capTopCut(filters, fs, cap) {
   // the deepest point of the summed response over 6.3-12.5 kHz (all top bands, not only 8-10 kHz: the 13 kHz shelf alone
-  // took up to 1.9 dB)
-  const top = fl => Math.min(...eqResponse(fl, fs, [6300, 8000, 10000, 12500].filter(f => f < fs * 0.42)));
+  // took up to 1.9 dB); 9 kHz – the centre of the bank's 9 kHz bell – since 2026-12-04 (without it the sum still reached -1.54 dB there)
+  const top = fl => Math.min(...eqResponse(fl, fs, [6300, 8000, 9000, 10000, 12500].filter(f => f < fs * 0.42)));
   if (!(top(filters) < cap)) return filters;
   const scaled = k => filters.map(q => (q.fc >= 4800 && q.gain < 0 ? { ...q, gain: Math.round(q.gain * k * 100) / 100 } : q));
   let lo = 0, hi = 1;
@@ -306,6 +312,15 @@ export const LOW_NEED = 1.5;
 export const DYN_LIM = 5;
 // Glue detector (PRO-02): RMS window and base release (ms; + (1 - punch) x 100 ms). Before 2026-12-03: 8 ms and 150 ms.
 export const GLUE_RMS_MS = 25, GLUE_RELEASE = 400;
+// PRO-02 second step (2026-12-04) at competitive targets (-12 ... -9.05 LUFS): a synthetic kick + pad probe showed where the
+// pad's level moves with the kick – the glue alone 2.1 dB, the final limiter the rest (to 5.2 dB). The glue now releases over
+// 1.5 s (it rides the passage instead of recovering between kicks) and its detector is high-passed at 300 Hz (the kick's body
+// up to ~150 Hz and the bass no longer drive it); the limiter's slow envelope (dual release) carries LIM_SLOW_11.slowShare of
+// a sustained reduction with a 2 s release, so less of it recovers between hits. -14 and -9 keep their settings: on the
+// dev set the same changes cost a capped trap song 0.2 LU at -14 and 2 hits at -9 (the owner-approved -9 masters stay).
+// Tried and dropped: a 200 Hz low-band split with a larger range (probe 2.7 dB, but the 10 ms distortion proxy 3.8 dB worse
+// at -11), a slow share of 0.6-0.8 (pilot-tone IM -29.7 dB at 0.8).
+export const GLUE_RELEASE_11 = 1500, GLUE_SC_11 = 300, LIM_SLOW_11 = { slowShare: 0.5, slowMs: 2000 };
 // Share of its cap the limiter is planned to take before the clipper and the fast compressor are sized (0.8 before
 // 2026-12-03). PRO-02: 0.9 at targets between -12 and -9 LUFS – the limiter's own headroom is used before transients are
 // clipped (the clipper under every kick was a main source of 2.5-7 kHz modulation at -11). -14 and -9 keep 0.8 (on the
@@ -431,7 +446,7 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
     return { hops, L: integratedFromHops(hops, fs), p999: pks.length ? pks[Math.floor(pks.length * 0.999)] : 1, pk, e };
   };
   const modelAt = (st, g) => {
-    const sD = limiterGain(st.pk, g, ceiling, fs / D, { releaseMs: dec.limRelease * 0.75, stats: false }, modelBuf).gain;
+    const sD = limiterGain(st.pk, g, ceiling, fs / D, { releaseMs: dec.limRelease * 0.75, stats: false, ...(dec.limSlow || {}) }, modelBuf).gain;
     return integratedFromHops(hopEnergiesGained(st.e, sD, g, fs / D, mD), fs / D);
   };
   // returns the gain reduction the limiter needs for the target (dB) and the pre-gain (dB) the model found
@@ -636,7 +651,7 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
   progress(onProgress, 'clip', 1);
   // 4c) loudness: pre-gain + look-ahead true-peak limiter, iterated until the integrated loudness hits the target
   const out = ch.map(() => ctx.alloc(n)), scratch = ctx.alloc(n);
-  let P0 = null, gCap, g, lim, Lout, capped = false, hops, iters = 0, limP999 = 0;
+  let P0 = null, gCap, g, lim, Lout, capped = false, hops, iters = 0, limP999 = 0, limSlow = dec.limSlow, slowKept = null;
   const prepare = () => {
     // samples that can never reach the limiter (more than limCap + 10 dB below the loud peaks) skip interpolation
     const spk = hopMax(ch, Math.max(1, Math.round(fs * 0.01)), 1e-5);
@@ -660,7 +675,7 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
   // measured exactly, and corrected with exact steps only if that differs by more than the tolerance
   let exact = false, slope = 1;
   const apply = () => {
-    lim = limiterGainS(ctx, P0, g, ceiling, fs, { releaseMs: dec.limRelease * 0.75, stats: exact }, scratch);
+    lim = limiterGainS(ctx, P0, g, ceiling, fs, { releaseMs: dec.limRelease * 0.75, stats: exact, ...(limSlow || {}) }, scratch);
     if (exact) {
       for (let c = 0; c < nc; c++) { const X = ch[c], Y = out[c]; each((a, b) => { const x = X.read(a, b), y = Y.buf(a, b), s = scratch.read(a, b); for (let i = 0; i < b - a; i++) y[i] = x[i] * g * s[i]; Y.write(a, y); }); }
       hops = hopEnergiesS(ctx, out, fs);
@@ -759,6 +774,15 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
     specOut = null;
     if (!rescued && rescue(dec.lufs - Lout)) { pTop = prepare(); solveGain(g, 12); }
   }
+  // PRO-02 (2026-12-04): the slower limiter recovery of competitive targets must not cost loudness. When the search ends at
+  // the limiter's cap (best clean master), it is searched once more with the default recovery and the louder master is kept
+  // (on the dev set the slow envelope had cost capped songs 0.25 LU on average, up to 0.66 LU)
+  if (limSlow && capped) {
+    const g0 = g, L0s = Lout;
+    limSlow = null; solveGain(g, 8);
+    if (Lout > L0s + 0.01) slowKept = false;
+    else { limSlow = dec.limSlow; g = g0; exact = true; apply(); capped = true; slowKept = true; }
+  } else if (limSlow) slowKept = true;
   // final limiter: P99.9 of the gain reduction on the loud peaks (what the cap limits)
   { const a = []; hopScan(ctx, [lim.gain], Math.max(1, Math.round(fs * 0.01)), ([v], o, len) => { let m = 1; for (let j = o; j < o + len; j++) if (v[j] < m) m = v[j]; a.push(m); }); a.sort((x, y) => x - y); limP999 = -20 * mlog10(a[Math.floor(a.length * 0.001)] || 1); }
   // 5) verify true peak with the meter; tighten the ceiling if the interpolated peak overshoots
@@ -790,7 +814,7 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
   for (const X of ch) X.free(); P0.free(); scratch.free(); if (scratch2) scratch2.free();
   return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
     gainCapped: capped && g >= gMax * 0.999, lufsOut: Lout, missDb, iters, tpOut: toDb(tpOut), ceilingDb: toDb(ceiling), bestClean: capped ? Lout : null,
-    widthFix, smDrift, smOut } };
+    widthFix, smDrift, smOut, limSlow: slowKept } };
 }
 
 // What the final limiter will take from the bass and from the top relative to the mids (dB, negative = lost), from the

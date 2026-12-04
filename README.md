@@ -5,7 +5,7 @@ here with a command-line tool. Rule-based DSP (an expert system, no machine lear
 EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
 true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
 
-Version 2026.12.4 · engine sha256 `aa97bb9efe40` (the hash the website prints in its
+Version 2026.12.4-2 · engine sha256 `eb60754817aa` (the hash the website prints in its
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
 
 ## Command line
@@ -72,8 +72,8 @@ node tests/quality/pro_probes.mjs out/probes && .venv/bin/python tests/quality/p
 
 The full 64-song gate of the website (real songs from the Free Music Archive; results in the
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec)) uses the same meters; its song audio is
-not redistributed here. Last gate on this engine: -14 LUFS 56/64, genre default 57/64,
--11 47/64, -9 43/64 within 0.5 LU; 0 true-peak overs (16x).
+not redistributed here. Last gate on this engine: -14 LUFS 55/64, genre default 56/64,
+-11 46/64, -9 41/64 within 0.5 LU; 0 true-peak overs (16x).
 
 ## What is where
 
