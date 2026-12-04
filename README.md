@@ -5,7 +5,7 @@ here with a command-line tool. Rule-based DSP (an expert system, no machine lear
 EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
 true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
 
-Version 2026.12.3 · engine sha256 `6f6ce5454022` (the hash the website prints in its
+Version 2026.12.4 · engine sha256 `aa97bb9efe40` (the hash the website prints in its
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
 
 ## Command line
@@ -25,6 +25,15 @@ Options: `--target -16|-14|-11|-9|<LUFS>`, `--style balanced|warm|bright|punchy|
 (Auto = -1 dBTP; spotify = -2 dBTP for masters louder than -14 LUFS), `--bits 16|24|32` (16 = TPDF dither),
 `--trim auto|on|off`, `--fade-in <s>`, `--fade-out <s>`, `--mono auto|on|off`, `--multiband`, `--post-gain <dB>[,<dB>]`,
 `--report` (every stage in words and numbers), `--quiet`. Input: WAV (16/24/32-bit, float) or AIFF, mono or stereo.
+
+### Long files
+
+A file longer than about 13 minutes of 48 kHz stereo (the studio's in-memory budget), or any file with `--blocks`, is mastered
+by the block renderer: every full-length array of the engine lives in a scratch file (`--scratch <dir>`, default the system
+temp dir, deleted afterwards) and is processed in blocks of 2^20 samples with the state of every filter, envelope, look-ahead
+and running sum carried from block to block. The output is bit-identical to the in-memory render (`dsp/arr.js`; the
+studio does the same in the browser's private storage, up to 3 hours). Measured: a 60-minute 48 kHz stereo WAV used
+223 MB of memory and 6.2 GB of scratch space.
 
 ### Same output as the browser
 

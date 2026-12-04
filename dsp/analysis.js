@@ -1,6 +1,7 @@
 // Spectral and stereo analysis: long-term average spectrum (LTAS) in 1/3-octave bands, display curve, stereo stats.
 import { mcos, mlog10, mpow } from './m.js';
 import { makeFFT } from './fft.js';
+import { memCtx, asArr } from './arr.js';
 
 // 1/3-octave centres 25 Hz .. 20 kHz (30 bands), nominal labels for reports.
 export const BANDS = Array.from({ length: 30 }, (_, i) => 1000 * mpow(2, (i - 16) / 3));
@@ -12,14 +13,18 @@ export const SUB_FC = [20, 22, 25, 28, 30, 70];
 let FFT = null;
 
 // Returns { bands: dB per 1/3 octave (mid signal), sideLowRatioDb, display: dB on 120 log-spaced points, corr }.
-export function analyseSpectrum(channels, fs, maxFrames = 600) {
+export function analyseSpectrum(channels, fs, maxFrames = 600) { return analyseSpectrumS(memCtx(), asArr(channels), fs, maxFrames); }
+// frames are read one at a time from the renderer arrays (arr.js), so the same code runs on an hour-long file on disk
+export function analyseSpectrumS(ctx, CH, fs, maxFrames = 600) {
   FFT = FFT || makeFFT(N);
-  const n = channels[0].length, L = channels[0], R = channels[1] || channels[0];
+  const n = CH[0].n, XL = CH[0], XR = CH[1] || CH[0];
+  // frame f as views: L[o + i], R[o + i] for i < N (zero past the end)
+  const frame = o => { const e = Math.min(n, o + N); return [XL.read(o, e), XR === XL ? null : XR.read(o, e)]; };
   const win = new Float64Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * mcos(2 * Math.PI * i / N);
   const frames = Math.max(1, Math.floor((n - N) / N) + 1);
   const step = Math.max(1, Math.ceil(frames / maxFrames));
   const energies = [];
-  for (let f = 0; f < frames; f += step) { let e = 0; const o = f * N; for (let i = o; i < Math.min(n, o + N); i++) { const m = L[i] + R[i]; e += m * m; } energies.push([f, e]); }
+  for (let f = 0; f < frames; f += step) { let e = 0; const o = f * N, [L, R0] = frame(o), R = R0 || L; for (let i = 0; i < L.length; i++) { const m = L[i] + R[i]; e += m * m; } energies.push([f, e]); }
   const sorted = energies.map(x => x[1]).sort((a, b) => a - b);
   const ref = sorted[Math.floor(sorted.length * 0.9)] || 0;
   const keep = energies.filter(x => x[1] > ref * 1e-3 && x[1] > 0).map(x => x[0]);
@@ -28,9 +33,9 @@ export function analyseSpectrum(channels, fs, maxFrames = 600) {
   const re = new Float64Array(N), im = new Float64Array(N);
   let sLL = 0, sRR = 0, sLR = 0;
   for (const f of keep) {
-    const o = f * N;
+    const [L, R0] = frame(f * N), R = R0 || L, ln = L.length;
     for (let i = 0; i < N; i++) {
-      const l = o + i < n ? L[o + i] : 0, r = o + i < n ? R[o + i] : 0;
+      const l = i < ln ? L[i] : 0, r = i < ln ? R[i] : 0;
       re[i] = 0.5 * (l + r) * win[i]; im[i] = 0.5 * (l - r) * win[i];
       sLL += l * l; sRR += r * r; sLR += l * r;
     }
@@ -65,21 +70,23 @@ export function analyseSpectrum(channels, fs, maxFrames = 600) {
 }
 
 // Peak / RMS / crest factor over the whole file (sample peak, all channels).
-export function levelStats(channels) {
+export function levelStats(channels) { return levelStatsS(memCtx(), asArr(channels)); }
+export function levelStatsS(ctx, CH) {
   let pk = 0, ss = 0, cnt = 0, dc = 0;
-  for (const x of channels) { let sx = 0; for (let i = 0; i < x.length; i++) { const v = x[i]; const a = v < 0 ? -v : v; if (a > pk) pk = a; ss += v * v; sx += v; cnt++; } const m = Math.abs(sx / Math.max(1, x.length)); if (m > dc) dc = m; }
+  for (const X of CH) { let sx = 0; for (let s = 0; s < X.n; s += ctx.BL) { const x = X.read(s, Math.min(X.n, s + ctx.BL)); for (let i = 0; i < x.length; i++) { const v = x[i]; const a = v < 0 ? -v : v; if (a > pk) pk = a; ss += v * v; sx += v; cnt++; } } const m = Math.abs(sx / Math.max(1, X.n)); if (m > dc) dc = m; }
   const rms = Math.sqrt(ss / Math.max(1, cnt));
   // dcDb: the largest DC offset of any channel (dBFS) – one reason for the clean-up high-pass (pro review PRO-05)
   return { peakDb: 20 * mlog10(pk + 1e-20), rmsDb: 20 * mlog10(rms + 1e-20), crestDb: 20 * mlog10((pk + 1e-20) / (rms + 1e-20)), dcDb: 20 * mlog10(dc + 1e-20), peak: pk };
 }
 
 // Min/max waveform columns for drawing.
-export function waveformPeaks(channels, cols = 1200) {
-  const n = channels[0].length, mins = new Float32Array(cols), maxs = new Float32Array(cols);
+export function waveformPeaks(channels, cols = 1200) { return waveformPeaksS(memCtx(), asArr(channels), cols); }
+export function waveformPeaksS(ctx, CH, cols = 1200) {
+  const n = CH[0].n, mins = new Float32Array(cols), maxs = new Float32Array(cols);
   for (let c = 0; c < cols; c++) {
     const a = Math.floor(c * n / cols), b = Math.max(a + 1, Math.floor((c + 1) * n / cols));
     let lo = 0, hi = 0;
-    for (const x of channels) for (let i = a; i < b && i < n; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    for (const X of CH) { const x = X.read(Math.min(a, n), Math.min(b, n)); for (let i = 0; i < x.length; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; } }
     mins[c] = lo; maxs[c] = hi;
   }
   return { mins, maxs };
@@ -97,46 +104,55 @@ export function waveformPeaks(channels, cols = 1200) {
 // anything in the file we were given.
 // topSpreadDb: how far the loudest 10 ms peak stands above the 99th percentile of 10 ms peaks. An unprocessed mix has
 // a few dB there; a source whose loud passages already went through a limiter has a flat top (< 0.3 dB).
-export function clipStats(channels, fs, peak) {
+export function clipStats(channels, fs, peak) { return clipStatsS(memCtx(), asArr(channels), fs, peak); }
+export function clipStatsS(ctx, CH, fs, peak) {
+  const n = CH[0].n, BL = ctx.BL;
   let pk = peak ?? 0;
-  if (peak === undefined) for (const x of channels) for (let i = 0; i < x.length; i++) { const a = x[i] < 0 ? -x[i] : x[i]; if (a > pk) pk = a; }
+  if (peak === undefined) for (const X of CH) for (let s = 0; s < n; s += BL) { const x = X.read(s, Math.min(n, s + BL)); for (let i = 0; i < x.length; i++) { const a = x[i] < 0 ? -x[i] : x[i]; if (a > pk) pk = a; } }
   let runs = 0, runSamples = 0, overs = 0;
   const lvl = pk * 0.9995, hot = pk >= 0.89;          // only near full scale (> -1 dBFS) counts as clipping
   const minRun = Math.max(3, Math.round(fs / 16000));
-  const n = channels[0].length, h10 = Math.max(1, Math.round(fs * 0.01)), nb = Math.ceil(n / h10), blk = new Float32Array(nb);
+  const h10 = Math.max(1, Math.round(fs * 0.01)), nb = Math.ceil(n / h10), blk = new Float32Array(nb);
   const dc = [];
-  for (const x of channels) {
-    let sum = 0, start = -1;
-    // a run [start, i) of identical values at or above lvl ends at i: count it when long enough and stepped onto
-    const close = i => {
-      const len = i - start, v = x[start] < 0 ? -x[start] : x[start];
+  for (const X of CH) {
+    // run state carried across blocks: start index, its value (x[start]) and |x[start - 1]|
+    let sum = 0, start = -1, sv = 0, sb = 0, prevAbs = 0;
+    // a run [start, i) of identical values at or above lvl ends at i (cur = x[i]): count it when long enough and stepped onto
+    const close = (i, cur) => {
+      const len = i - start, v = sv < 0 ? -sv : sv;
       if (len >= minRun) {
-        const before = start > 0 ? v - (x[start - 1] < 0 ? -x[start - 1] : x[start - 1]) : 0, after = i < x.length ? v - (x[i] < 0 ? -x[i] : x[i]) : 0;
+        const before = start > 0 ? v - sb : 0, after = i < n ? v - (cur < 0 ? -cur : cur) : 0;
         if (Math.max(before, after) > 1e-3 * v) { runs++; runSamples += len; }
       }
       start = -1;
     };
-    for (let b = 0, i = 0; b < nb; b++) {
-      let m = blk[b]; const e = Math.min(x.length, i + h10);
-      for (; i < e; i++) {
-        const v = x[i], a = v < 0 ? -v : v; sum += v;
-        if (a > m) m = a;
-        if (a > 1.0001) overs++;
-        if (start >= 0 && v !== x[start]) close(i);
-        if (start < 0 && hot && a >= lvl) start = i;
+    for (let s0 = 0; s0 < n; s0 += BL) {
+      const e0 = Math.min(n, s0 + BL), x = X.read(s0, e0);
+      let i = s0;
+      while (i < e0) {
+        const b = Math.floor(i / h10), e = Math.min(e0, (b + 1) * h10);
+        let m = blk[b];
+        for (; i < e; i++) {
+          const v = x[i - s0], a = v < 0 ? -v : v; sum += v;
+          if (a > m) m = a;
+          if (a > 1.0001) overs++;
+          if (start >= 0 && v !== sv) close(i, v);
+          if (start < 0 && hot && a >= lvl) { start = i; sv = v; sb = prevAbs; }
+          prevAbs = a;
+        }
+        blk[b] = m;
       }
-      blk[b] = m;
     }
-    if (start >= 0) close(x.length);
-    dc.push(sum / Math.max(1, x.length));
+    if (start >= 0) close(n, 0);
+    dc.push(sum / Math.max(1, n));
   }
   const minutes = n / fs / 60;
   const act = Array.from(blk).filter(v => v > 1e-5).sort((a, b) => a - b);
   const topSpreadDb = act.length >= 100 ? 20 * mlog10(act[act.length - 1] / act[Math.floor(act.length * 0.99)]) : null;
   // leading / trailing silence (below -60 dBFS)
   const thr = 0.001; let lead = 0, trail = 0;
-  outer: for (let i = 0; i < n; i++) { for (const x of channels) if (Math.abs(x[i]) > thr) break outer; lead++; }
-  outer2: for (let i = n - 1; i >= 0; i--) { for (const x of channels) if (Math.abs(x[i]) > thr) break outer2; trail++; }
+  outer: for (let s0 = 0; s0 < n; s0 += BL) { const e0 = Math.min(n, s0 + BL), xs = CH.map(X => X.read(s0, e0)); for (let i = 0; i < e0 - s0; i++) { for (const x of xs) if (Math.abs(x[i]) > thr) break outer; lead++; } }
+  outer2: for (let e0 = n; e0 > 0; e0 -= Math.min(BL, e0)) { const s0 = Math.max(0, e0 - BL), xs = CH.map(X => X.read(s0, e0)); for (let i = e0 - s0 - 1; i >= 0; i--) { for (const x of xs) if (Math.abs(x[i]) > thr) break outer2; trail++; } }
   const per = Math.max(1 / 60, minutes);
   return { clipRuns: runs, clipSamples: runSamples, clipPerMin: runs / per, overs, oversPerMin: overs / per, topSpreadDb, dcDb: Math.max(...dc.map(v => 20 * mlog10(Math.abs(v) + 1e-12))),
     leadSec: lead / fs, trailSec: trail / fs };

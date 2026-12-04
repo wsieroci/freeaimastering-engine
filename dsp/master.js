@@ -1,12 +1,13 @@
 // The mastering engine: analyse -> decide -> process. Deterministic, pure JS, runs in a Web Worker or in Node.
 import { mcos, mexp, mlog10, mlog2, mpow, msin } from './m.js';
-import { biquad, biquadDb, applyCascade, lowpassZP, filtfilt } from './filters.js';
-import { measureLoudness, hopEnergies, integratedFromHops, shortTermFromHops, lraFromShortTerm, kEnergy, hopEnergiesGained, kWeighting } from './loudness.js';
-import { peakEnvelope, truePeak, truePeakNear, toDb } from './truepeak.js';
-import { analyseSpectrum, levelStats, waveformPeaks, clipStats, BANDS } from './analysis.js';
-import { autoThreshold, compress, limiterGain, softClip, scOffset, releaseBuffers, deEss } from './dynamics.js';
+import { biquad, biquadDb, applyCascadeS, lowpassZPS, filtfiltS } from './filters.js';
+import { measureLoudnessS, hopEnergies, hopEnergiesS, integratedFromHops, shortTermFromHops, lraFromShortTerm, kEnergyS, hopEnergiesGained, hopEnergiesGainedS, kWeighting } from './loudness.js';
+import { peakEnvelopeS, truePeak, truePeakS, truePeakNearS, toDb } from './truepeak.js';
+import { analyseSpectrumS, levelStatsS, waveformPeaks, clipStatsS, BANDS } from './analysis.js';
+import { autoThresholdS, compressS, limiterGain, limiterGainS, softClipS, scOffsetS, releaseBuffers, deEssS } from './dynamics.js';
+import { memCtx, asArr, wholeOf } from './arr.js';
 import { targetProfile, GENRES, budgetFor } from './presets.js';
-import { applyFades } from './edit.js';
+import { applyFadesS } from './edit.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -14,20 +15,22 @@ export const MIN_FS = 8000, MIN_SECONDS = 3, SILENT_LUFS = -60;
 
 // Refuse inputs the engine cannot master meaningfully, with a message a musician understands.
 export class InputError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
-export function checkInput(channels, fs) {
-  if (!channels || !channels.length || !channels[0].length) throw new InputError('empty', 'This file has no audio in it.');
+export function checkInput(channels, fs) { return checkInputS(memCtx(), channels && channels.length && channels[0].length ? asArr(channels) : null, fs); }
+export function checkInputS(ctx, CH, fs) {
+  if (!CH || !CH.length || !CH[0].n) throw new InputError('empty', 'This file has no audio in it.');
   if (!(fs >= MIN_FS)) throw new InputError('rate', `The sample rate is ${Math.round(fs)} Hz. We need at least 8 kHz – export the file again at 44.1 or 48 kHz.`);
-  if (channels[0].length / fs < MIN_SECONDS) throw new InputError('short', 'This file is shorter than 3 seconds – too short to measure loudness. Upload the whole song.');
-  for (const x of channels) for (let i = 0; i < x.length; i++) if (!Number.isFinite(x[i])) throw new InputError('nan', 'This file contains invalid samples (not numbers). Export it again from your DAW.');
+  if (CH[0].n / fs < MIN_SECONDS) throw new InputError('short', 'This file is shorter than 3 seconds – too short to measure loudness. Upload the whole song.');
+  for (const X of CH) for (let s = 0; s < X.n; s += ctx.BL) { const x = X.read(s, Math.min(X.n, s + ctx.BL)); for (let i = 0; i < x.length; i++) if (!Number.isFinite(x[i])) throw new InputError('nan', 'This file contains invalid samples (not numbers). Export it again from your DAW.'); }
 }
 
-export function analyse(channels, fs) {
-  const loud = measureLoudness(channels, fs);
+export function analyse(channels, fs) { return analyseS(memCtx(), asArr(channels), fs); }
+export function analyseS(ctx, CH, fs) {
+  const loud = measureLoudnessS(ctx, CH, fs);
   // one pass for the sample peak and RMS, shared by the true-peak meter and the clipping check
-  const { peak, ...ls } = levelStats(channels);
-  const tp = truePeak(channels, 24, 7.5, peak);
-  return { fs, channels: channels.length, seconds: channels[0].length / fs, lufs: loud.integrated, lra: loud.lra, stMax: loud.shortTermMax, mMax: loud.momentaryMax,
-    tpDb: toDb(tp), ...ls, spectrum: analyseSpectrum(channels, fs), shortTerm: loud.shortTerm, clip: clipStats(channels, fs, peak) };
+  const { peak, ...ls } = levelStatsS(ctx, CH);
+  const tp = truePeakS(ctx, CH, 24, 7.5, peak);
+  return { fs, channels: CH.length, seconds: CH[0].n / fs, lufs: loud.integrated, lra: loud.lra, stMax: loud.shortTermMax, mMax: loud.momentaryMax,
+    tpDb: toDb(tp), ...ls, spectrum: analyseSpectrumS(ctx, CH, fs), shortTerm: loud.shortTerm, clip: clipStatsS(ctx, CH, fs, peak) };
 }
 
 export function checkAnalysis(an) {
@@ -319,50 +322,63 @@ export const HF_GUARD_DB = -15;
 // Step 1 of the render, in place: clean-up high-pass + corrective EQ + tone (minimum-phase biquads). Exported for the
 // quality gate (tests/quality/hp_peaks.mjs measures what this stage does to the true peak).
 export function eqStage(ch, fs, dec, onProgress) {
-  const nc = ch.length;
+  const A = asArr(ch); eqStageS(memCtx(), A, fs, dec, onProgress);
+  A.forEach((X, c) => { if (X.a !== ch[c]) ch[c].set(X.a); });
+  return ch;
+}
+// block version: CH entries are replaced by new arrays when the stage runs zero-phase (the old ones are freed)
+export function eqStageS(ctx, CH, fs, dec, onProgress) {
+  const nc = CH.length;
   if (dec.zeroPhase) {
     // forward + backward: the high-pass as designed (its magnitude squared: 4th order, -6 dB at fc), every gain filter at
     // half its gain (twice half the gain in dB = the planned gain at the centre)
     const half = q => biquad(q.type, fs, q.fc, (q.gain || 0) / 2, q.Q);
     const cascade = [...(dec.hp ? [designOf(dec.hp, fs)] : []), ...dec.corrective.map(half), ...dec.tone.map(half)];
-    if (cascade.length) for (let c = 0; c < nc; c++) { ch[c].set(filtfilt(ch[c], cascade)); progress(onProgress, 'eq', (c + 1) / nc); }
-    return ch;
+    if (cascade.length) for (let c = 0; c < nc; c++) { const Y = filtfiltS(ctx, CH[c], cascade); CH[c].free(); CH[c] = Y; progress(onProgress, 'eq', (c + 1) / nc); }
+    return CH;
   }
   const cascade = [...(dec.hp ? [designOf(dec.hp, fs)] : []), ...dec.corrective.map(q => designOf(q, fs)), ...dec.tone.map(q => designOf(q, fs))];
-  for (let c = 0; c < nc; c++) { applyCascade(ch[c], cascade); progress(onProgress, 'eq', (c + 1) / nc); }
-  return ch;
+  for (let c = 0; c < nc; c++) { applyCascadeS(ctx, CH[c], cascade); progress(onProgress, 'eq', (c + 1) / nc); }
+  return CH;
 }
 // PRO-05 thresholds: high-pass when the energy below its frequency is above HP_SUB_DB (dB re the whole mix) or the DC
 // offset above HP_DC_DB (dBFS); zero-phase EQ below ZP_PLR dB peak-to-loudness ratio.
 // PRO-15: stereo image drift (dB of side/mid energy ratio) that is corrected, and where the correction aims
 export const SM_DRIFT = 1.2, SM_AIM = 0.6;
 // side/mid energy ratio of a stereo signal, dB (full band, as the pro gate measures it)
-export function sideMidDb(ch) {
-  const [L, R] = ch; let sm = 0, ss = 0;
-  for (let i = 0; i < L.length; i++) { const m = L[i] + R[i], d = L[i] - R[i]; sm += m * m; ss += d * d; }
+export function sideMidDb(ch) { return sideMidDbS(memCtx(), asArr(ch)); }
+export function sideMidDbS(ctx, CH) {
+  const [XL, XR] = CH; let sm = 0, ss = 0;
+  for (let s = 0; s < XL.n; s += ctx.BL) { const e = Math.min(XL.n, s + ctx.BL), L = XL.read(s, e), R = XR.read(s, e); for (let i = 0; i < e - s; i++) { const m = L[i] + R[i], d = L[i] - R[i]; sm += m * m; ss += d * d; } }
   return 10 * mlog10((ss + 1e-20) / (sm + 1e-20));
 }
 export const HP_SUB_DB = -40, HP_DC_DB = -60, ZP_PLR = 12;
 
-export function render(input, fs, dec, onProgress) {
-  const nc = input.length, n = input[0].length;
-  const ch = input.map(x => Float32Array.from(x));
+// The render over plain Float32Arrays (a song in memory): one block, the result as Float32Arrays.
+export function render(input, fs, dec, onProgress) { const r = renderS(memCtx(), asArr(input), fs, dec, onProgress); return { ...r, channels: r.channels.map(wholeOf) }; }
+// The render over renderer arrays (arr.js): ctx = memCtx() for a song in memory, diskCtx(io) for a long file (PRO-12).
+// Every full-length pass goes block by block (each()); the planning model, the hop energies and the 10 ms peak lists are
+// small and stay in memory. Returns the master as renderer arrays (the caller frees them).
+export function renderS(ctx, IN, fs, dec, onProgress) {
+  const nc = IN.length, n = IN[0].n, BL = ctx.BL;
+  const each = fn => { for (let s = 0; s < n; s += BL) fn(s, Math.min(n, s + BL)); };
+  const ch = IN.map(X => { const Y = ctx.alloc(n); each((s, e) => { const b = Y.buf(s, e); b.set(X.read(s, e)); Y.write(s, b); }); return Y; });
   // 1) clean-up high-pass + corrective EQ + tone
-  eqStage(ch, fs, dec, onProgress);
+  eqStageS(ctx, ch, fs, dec, onProgress);
   // 1b) de-esser (only when asked for: dec.deess = range in dB; idle samples stay bit-identical)
-  const deess = dec.deess > 0.05 ? deEss(ch, fs, dec.deess) : null;
+  const deess = dec.deess > 0.05 ? deEssS(ctx, ch, fs, dec.deess) : null;
   // tonal balance after the EQ = what the dynamics must not change (used to keep the bass, step 4d)
-  const specPre = dec.keepBass ? analyseSpectrum(ch, fs, 300).bands : null;
+  const specPre = dec.keepBass ? analyseSpectrumS(ctx, ch, fs, 300).bands : null;
   // 2) compression (glue with a side-chain high-pass, or 3-band with zero-phase complementary split); none for dense mixes
   let comp = { avgGr: 0, maxGr: 0, skipped: true };
-  if (dec.multiband) comp = multiband(ch, fs, dec);
+  if (dec.multiband) comp = multibandS(ctx, ch, fs, dec);
   else if (dec.glue > 0.05) {
-    const { threshold } = autoThreshold(ch, fs, dec.glue, dec.ratio);
-    const scOffsetDb = scOffset(ch, fs, dec.scHz);
+    const { threshold } = autoThresholdS(ctx, ch, fs, dec.glue, dec.ratio);
+    const scOffsetDb = scOffsetS(ctx, ch, fs, dec.scHz);
     // range-limited to its planned depth + GLUE_RANGE dB (pro review PRO-03: without a limit the threshold alone let it take
     // up to 9 dB off a dynamic classical piece whose nominal depth was 1.5 dB)
     const range = dec.glue + (dec.glueRange ?? GLUE_RANGE);
-    comp = { ...compress(ch, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: dec.attackMs, releaseMs: dec.releaseMs, rmsMs: dec.glueRmsMs ?? 8, scHz: dec.scHz, scOffsetDb, maxGr: range }), threshold, range };
+    comp = { ...compressS(ctx, ch, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: dec.attackMs, releaseMs: dec.releaseMs, rmsMs: dec.glueRmsMs ?? 8, scHz: dec.scHz, scOffsetDb, maxGr: range }), threshold, range };
   }
   // ---- planning model of the final limiter (2026-11-30) ----
   // One pass gives the exact 100 ms hop energies (as hopEnergies), the P99.9 of 10 ms sample peaks and a decimated copy
@@ -380,24 +396,29 @@ export function render(input, fs, dec, onProgress) {
   const measure = () => {
     const pk = new Float32Array(mD), e = new Float32Array(mD), hop = Math.round(fs * 0.1), nh = Math.ceil(n / hop), sums = new Float64Array(nh);
     const p10 = new Float32Array(Math.ceil(n / h10));
-    for (const x of ch) {
-      let z1a = 0, z2a = 0, z1b = 0, z2b = 0, j = 0, cj = 0, k = 0, ck = 0, ej = 0, pj = 0, pkk = 0, xm1 = 0;
-      for (let h = 0; h < nh; h++) {
-        let acc = 0; const end = Math.min(n, (h + 1) * hop);
-        for (let i = h * hop; i < end; i++) {
-          const v = x[i];
-          const y1 = kA[0] * v + z1a; z1a = kA[1] * v - kA[3] * y1 + z2a; z2a = kA[2] * v - kA[4] * y1;
-          const y2 = kB[0] * y1 + z1b; z1b = kB[1] * y1 - kB[3] * y2 + z2b; z2b = kB[2] * y1 - kB[4] * y2;
-          const q = y2 * y2, av = v < 0 ? -v : v; acc += q;
-          // the planning peak includes the half-sample point (4-tap cubic), where most inter-sample overs sit: the final
-          // limiter works on true peaks, so a sample-peak plan was optimistic on dense, bright material
-          const x1 = i + 1 < n ? x[i + 1] : 0, x2 = i + 2 < n ? x[i + 2] : 0, mid = 0.5625 * (v + x1) - 0.0625 * (xm1 + x2), am = mid < 0 ? -mid : mid;
-          xm1 = v;
-          ej += q; if (av > pj) pj = av; if (am > pj) pj = am; if (av > pkk) pkk = av;
-          if (++cj === D) { e[j] += ej; if (pj > pk[j]) pk[j] = pj; j++; cj = 0; ej = 0; pj = 0; }
-          if (++ck === h10) { if (pkk > p10[k]) p10[k] = pkk; k++; ck = 0; pkk = 0; }
+    for (const X of ch) {
+      let z1a = 0, z2a = 0, z1b = 0, z2b = 0, j = 0, cj = 0, k = 0, ck = 0, ej = 0, pj = 0, pkk = 0, xm1 = 0, h = 0, acc = 0;
+      for (let s0 = 0; s0 < n; s0 += BL) {
+        // two samples after the block for the half-sample point
+        const e0 = Math.min(n, s0 + BL), x = X.read(s0, Math.min(n, e0 + 2));
+        let i = s0;
+        while (i < e0) {
+          const end = Math.min(n, (h + 1) * hop), stop = Math.min(e0, end);
+          for (; i < stop; i++) {
+            const v = x[i - s0];
+            const y1 = kA[0] * v + z1a; z1a = kA[1] * v - kA[3] * y1 + z2a; z2a = kA[2] * v - kA[4] * y1;
+            const y2 = kB[0] * y1 + z1b; z1b = kB[1] * y1 - kB[3] * y2 + z2b; z2b = kB[2] * y1 - kB[4] * y2;
+            const q = y2 * y2, av = v < 0 ? -v : v; acc += q;
+            // the planning peak includes the half-sample point (4-tap cubic), where most inter-sample overs sit: the final
+            // limiter works on true peaks, so a sample-peak plan was optimistic on dense, bright material
+            const x1 = i + 1 < n ? x[i + 1 - s0] : 0, x2 = i + 2 < n ? x[i + 2 - s0] : 0, mid = 0.5625 * (v + x1) - 0.0625 * (xm1 + x2), am = mid < 0 ? -mid : mid;
+            xm1 = v;
+            ej += q; if (av > pj) pj = av; if (am > pj) pj = am; if (av > pkk) pkk = av;
+            if (++cj === D) { e[j] += ej; if (pj > pk[j]) pk[j] = pj; j++; cj = 0; ej = 0; pj = 0; }
+            if (++ck === h10) { if (pkk > p10[k]) p10[k] = pkk; k++; ck = 0; pkk = 0; }
+          }
+          if (i === end) { sums[h] += acc; acc = 0; h++; }
         }
-        sums[h] += acc;
       }
       if (cj) { e[j] += ej; if (pj > pk[j]) pk[j] = pj; }
       if (ck && pkk > p10[k]) p10[k] = pkk;
@@ -451,23 +472,28 @@ export function render(input, fs, dec, onProgress) {
   progress(onProgress, 'dynamics', 1);
   // 3) stereo: width and mono low end (side minus its zero-phase low-pass = exact complement)
   const smGate = nc === 2 && !dec.transparent && !dec.atTarget && !dec.limitedBelow && !dec.mastered;
-  const smPre = smGate ? sideMidDb(ch) : 0;
+  const smPre = smGate ? sideMidDbS(ctx, ch) : 0;
   if (nc === 2 && (dec.monoBass || Math.abs(dec.width - 1) > 0.01)) {
-    const [L, R] = ch, S = new Float32Array(n);
-    for (let i = 0; i < n; i++) S[i] = 0.5 * (L[i] - R[i]);
-    let lowS = null;
-    if (dec.monoBass) lowS = lowpassZP(S, fs, dec.monoFreq);
-    for (let i = 0; i < n; i++) {
-      const m = 0.5 * (L[i] + R[i]);
-      const s = (lowS ? S[i] - lowS[i] : S[i]) * dec.width;
-      L[i] = m + s; R[i] = m - s;
-    }
+    const [XL, XR] = ch, XS = ctx.alloc(n);
+    each((a, b) => { const L = XL.read(a, b), R = XR.read(a, b), S = XS.buf(a, b); for (let i = 0; i < b - a; i++) S[i] = 0.5 * (L[i] - R[i]); XS.write(a, S); });
+    let XLS = null;
+    if (dec.monoBass) XLS = lowpassZPS(ctx, XS, fs, dec.monoFreq);
+    each((a, b) => {
+      const L = XL.read(a, b), R = XR.read(a, b), S = XS.read(a, b), lowS = XLS ? XLS.read(a, b) : null;
+      for (let i = 0; i < b - a; i++) {
+        const m = 0.5 * (L[i] + R[i]);
+        const s = (lowS ? S[i] - lowS[i] : S[i]) * dec.width;
+        L[i] = m + s; R[i] = m - s;
+      }
+      XL.write(a, L); XR.write(a, R);
+    });
+    XS.free(); if (XLS) XLS.free();
   }
   progress(onProgress, 'stereo', 1);
   // the image the master must keep (pro review PRO-15): the input's side/mid energy ratio plus what the stereo stage meant
   // to change (width, mono low end). The EQ is not counted as intended: a bass cut on a mix whose bass sits in the centre
   // widens it too, and the gate measures input against output.
-  const smRef = smGate ? sideMidDb(input) + sideMidDb(ch) - smPre : null;
+  const smRef = smGate ? sideMidDbS(ctx, IN) + sideMidDbS(ctx, ch) - smPre : null;
   // 4) loud path (2026-11-29, second review; planned since 2026-11-30): a staged gain-reduction budget instead of one
   //    limiter. fast compressor above 120 Hz -> leveller (slow, raises quiet passages only as far as needed) -> low band
   //    -> transient clipper (8x oversampled, gated) -> bass/top kept -> true-peak limiter with hold + dual release, capped.
@@ -482,17 +508,25 @@ export function render(input, fs, dec, onProgress) {
   // 4-) loud targets: a fast peak compressor (1 ms attack, 50 ms release, 4:1) takes the crest off the drums before the
   //     clipper and the limiter – only as much as the target needs beyond what the limiter (its share) and 70 % of the
   //     clipper budget can take
+  // split each channel into its zero-phase low band (returned) and the rest (left in ch); addLow puts it back (times a gain)
+  const splitLow = fc => ch.map(X => { const LO = lowpassZPS(ctx, X, fs, fc); each((a, b) => { const x = X.read(a, b), lo = LO.read(a, b); for (let i = 0; i < b - a; i++) x[i] -= lo[i]; X.write(a, x); }); return LO; });
+  const addLow = (lows, G) => {
+    for (let c = 0; c < nc; c++) { const X = ch[c], LO = lows[c]; each((a, b) => { const x = X.read(a, b), lo = LO.read(a, b), gg = G ? G.read(a, b) : null; if (gg) for (let i = 0; i < b - a; i++) x[i] += lo[i] * gg[i]; else for (let i = 0; i < b - a; i++) x[i] += lo[i]; X.write(a, x); }); }
+    for (const LO of lows) LO.free();
+  };
+  // per hop of h samples from 0: max |value| over the arrays (the 10 ms peak lists of the planner and the limiter caps)
+  const hopMax = (AS, h, keep) => { const out = []; hopScan(ctx, AS, h, (vs, o, len) => { let m = 0; for (const v of vs) for (let j = o; j < o + len; j++) { const a = v[j] < 0 ? -v[j] : v[j]; if (a > m) m = a; } if (m > keep) out.push(m); }); return out; };
   let fastGr = 0;
   const fastPass = depth => {
     // above 120 Hz only (zero-phase complementary split): a fast compressor on the full band would duck the kick and
     // the 808 under every drum click and take several dB off the bass
     // in place to save memory: ch becomes the high band, compressed, then the low band is added back
-    const lows = ch.map(x => { const lo = lowpassZP(x, fs, 120); for (let i = 0; i < n; i++) x[i] -= lo[i]; return lo; });
-    const { threshold } = autoThreshold(ch, fs, depth, 4);
+    const lows = splitLow(120);
+    const { threshold } = autoThresholdS(ctx, ch, fs, depth, 4);
     // range-limited to depth + dec.fastRange dB (third review D1: the threshold alone let it take 9-17 dB off single hits)
     const range = dec.fastRange ?? FAST_RANGE;
-    const fc = compress(ch, fs, { threshold: threshold + depth * 0.75, ratio: 4, knee: 4, attackMs: 1, releaseMs: 50, rmsMs: 1, maxGr: depth + range });
-    for (let c = 0; c < nc; c++) { const x = ch[c], lo = lows[c]; for (let i = 0; i < n; i++) x[i] += lo[i]; }
+    const fc = compressS(ctx, ch, fs, { threshold: threshold + depth * 0.75, ratio: 4, knee: 4, attackMs: 1, releaseMs: 50, rmsMs: 1, maxGr: depth + range });
+    addLow(lows, null);
     fastGr += depth;
     comp = { ...comp, fast: { ...fc, depth: fastGr, range: depth + range } };
     remeasure();
@@ -519,7 +553,7 @@ export function render(input, fs, dec, onProgress) {
     if (deficit > 0) { let gc = plan.gDb - (need - limCap); modelAt(st, mpow(10, gc / 20)); gc += limCap - modelGr(); modelAt(st, mpow(10, gc / 20)); }
     // what the stages so far changed: only the fast compressor moves the balance here (the glue compressor's side-chain
     // ignores the bass, the stereo stage leaves the mid signal alone), so the spectrum is measured only after it ran
-    const now = fastGr > 0 ? analyseSpectrum(ch, fs, 300).bands : null, pr = predictBandLoss(ch, fs, D, modelBuf);
+    const now = fastGr > 0 ? analyseSpectrumS(ctx, ch, fs, 300).bands : null, pr = predictBandLossS(ctx, ch, fs, D, modelBuf);
     prLow = pr.low;
     const lossLo = (now ? bassLoss(specPre, now) : 0) + pr.low, lossHi = fs > 12000 ? (now ? bassLoss(specPre, now, 4500, 10500) : 0) + pr.high : 0;
     if (globalThis.FAM_DEBUG) console.log('BAND predicted low', lossLo.toFixed(2), 'high', lossHi.toFixed(2));
@@ -529,13 +563,13 @@ export function render(input, fs, dec, onProgress) {
     else if (lossLo > 1) { const up = Math.min(lossLo, (now ? bassRise(specPre, now) : 0) + pr.low); if (up > 1) { bassComp = -Math.min(6, up); sh.push(biquad('lowshelf', fs, 130, bassComp, 0.7)); } }
     if (lossHi < -0.75) { topComp = Math.min(2, -lossHi); sh.push(biquad('highshelf', fs, Math.min(5000, fs * 0.3), topComp, 0.7)); }
     // a shelf of a few dB moves the loudness and the peaks only a little: the next stage measures again anyway
-    if (sh.length) { for (const x of ch) applyCascade(x, sh); if (Math.abs(bassComp) > 2 || topComp > 1.5) remeasure(); }
+    if (sh.length) { for (const X of ch) applyCascadeS(ctx, X, sh); if (Math.abs(bassComp) > 2 || topComp > 1.5) remeasure(); }
   }
   // 4a) leveller first (it adds loudness without raising the loud peaks): at most the deficit
   let lev = { maxGr: 0, gainDb: 0 };
   const levNeed = Math.min(dec.levMax || 0, deficit);
   if (levNeed > 0.2 && !dec.normalize) {
-    lev = leveller(ch, fs, hopsIn, levNeed, dec.levMax, dec.levRatio);
+    lev = levellerS(ctx, ch, fs, hopsIn, levNeed, dec.levMax, dec.levRatio);
     if (lev.maxGr > 0) remeasure();
   }
   progress(onProgress, 'level', 1);
@@ -544,27 +578,34 @@ export function render(input, fs, dec, onProgress) {
   let low = { maxGr: 0 };
   // quick pre-check on the mid signal's low band (one filter run instead of one per channel): when even that is more
   // than 6 dB under the loud peaks the per-channel low band cannot pass the 4.5 dB gate below
-  const p999lo = () => { const m = new Float32Array(n); for (const x of ch) for (let i = 0; i < n; i++) m[i] += x[i] / nc; const lo = lowpassZP(m, fs, 120), pk = []; for (let i = 0; i < n; i += h10) { let mx = 0; for (let j = i; j < Math.min(n, i + h10); j++) { const a = lo[j] < 0 ? -lo[j] : lo[j]; if (a > mx) mx = a; } if (mx > 1e-5) pk.push(mx); } pk.sort((x, y) => x - y); return pk.length ? pk[Math.floor(pk.length * 0.999)] : 0; };
+  const p999lo = () => {
+    const M = ctx.alloc(n); each((a, b) => { const m = M.buf(a, b); m.fill(0); for (const X of ch) { const x = X.read(a, b); for (let i = 0; i < b - a; i++) m[i] += x[i] / nc; } M.write(a, m); });
+    const LO = lowpassZPS(ctx, M, fs, 120); M.free();
+    const pk = hopMax([LO], h10, 1e-5); LO.free();
+    pk.sort((x, y) => x - y); return pk.length ? pk[Math.floor(pk.length * 0.999)] : 0;
+  };
   // pro review PRO-02 (2026-12-03): also when the limiter alone would reach the target but needs more than LOW_NEED dB –
   // then it would duck the whole mix under every kick; the low band takes 60 % of that need instead (with the -1 dBTP
   // ceiling of PRO-01 there is often no deficit left at -11, and the pilot-tone IM test fell from -34.5 to -33.2 dB)
   const lowByNeed = deficit <= 0.3 && need > LOW_NEED;
   if (dec.lowMax > 0.3 && !dec.normalize && (deficit > 0.3 || lowByNeed) && (nc === 1 || p999lo() > p999 * mpow(10, -6 / 20))) {
-    const lows = ch.map(x => { const lo = lowpassZP(x, fs, 120); for (let i = 0; i < n; i++) x[i] -= lo[i]; return lo; });
-    const env = new Float32Array(n); for (const lo of lows) for (let i = 0; i < n; i++) { const a = lo[i] < 0 ? -lo[i] : lo[i]; if (a > env[i]) env[i] = a; }
-    const pk = []; for (let i = 0; i < n; i += h10) { let m = 0; for (let j = i; j < Math.min(n, i + h10); j++) if (env[j] > m) m = env[j]; if (m > 1e-5) pk.push(m); }
+    const lows = splitLow(120);
+    const ENV = ctx.alloc(n);
+    each((a, b) => { const env = ENV.buf(a, b); env.fill(0); for (const LO of lows) { const lo = LO.read(a, b); for (let i = 0; i < b - a; i++) { const v = lo[i] < 0 ? -lo[i] : lo[i]; if (v > env[i]) env[i] = v; } } ENV.write(a, env); });
+    const pk = hopMax([ENV], h10, 1e-5);
     pk.sort((x, y) => x - y);
     const pLow = pk.length ? pk[Math.floor(pk.length * 0.999)] : 0;
     if (globalThis.FAM_DEBUG) console.log("LOW pLow/p999 dB", (20 * mlog10(pLow / p999)).toFixed(2), "need", need.toFixed(2));
     // only when the low band alone reaches within 4.5 dB of the full-band loud peaks
     if (pLow > p999 * mpow(10, -4.5 / 20)) {
       const d = lowByNeed ? Math.min(dec.lowMax, 0.6 * need) : Math.min(dec.lowMax, deficit + 0.4 * limCap);   // bass-led peaks: the low band takes the larger share
-      const lg = limiterGain(env, 1, pLow * mpow(10, -d / 20), fs, { lookaheadMs: 15, holdMs: 20, releaseMs: 150, slowShare: 0.3 });
-      for (let c = 0; c < nc; c++) { const x = ch[c], lo = lows[c], gg = lg.gain; for (let i = 0; i < n; i++) x[i] += lo[i] * gg[i]; }
+      const lg = limiterGainS(ctx, ENV, 1, pLow * mpow(10, -d / 20), fs, { lookaheadMs: 15, holdMs: 20, releaseMs: 150, slowShare: 0.3 });
+      ENV.free();
+      addLow(lows, lg.gain); lg.gain.free();
       low = { maxGr: lg.maxGr, depth: d };
       if (globalThis.FAM_DEBUG) console.log('LOWBAND', d.toFixed(2));
       remeasure();
-    } else for (let c = 0; c < nc; c++) { const x = ch[c], lo = lows[c]; for (let i = 0; i < n; i++) x[i] += lo[i]; }
+    } else { ENV.free(); addLow(lows, null); }
   }
   // 4b') clipper: the deficit that is left, at most clipMax; transients in full,
   //     sustained peaks by the class's share (clipWMin)
@@ -574,7 +615,7 @@ export function render(input, fs, dec, onProgress) {
   const clipPass = (extra = 0, wMin = dec.clipWMin || 0) => {
     const depth = Math.min(clipMax + extra - clip.depth, deficit + 0.5);
     if (clipStop || dec.normalize || !(deficit > 0.3 && depth > 0.3)) return false;
-    const r = softClip(ch, fs, p999 * mpow(10, -depth / 20), 2, { P: 8, gateLoDb: dec.gateLoDb, gateHiDb: dec.gateHiDb, wMin, hfGuardDb: HF_GUARD_DB });
+    const r = softClipS(ctx, ch, fs, p999 * mpow(10, -depth / 20), 2, { P: 8, gateLoDb: dec.gateLoDb, gateHiDb: dec.gateHiDb, wMin, hfGuardDb: HF_GUARD_DB });
     clip = { clipped: clip.clipped + r.clipped, maxRed: Math.max(clip.maxRed, r.maxRed), depth: clip.depth + depth * r.hfScale, hfScale: Math.min(clip.hfScale ?? 1, r.hfScale) };
     // the guard held this pass back: the top octaves cannot take more clipping, so no further pass (also no rescue)
     if (r.hfScale < 0.999) clipStop = true;
@@ -586,26 +627,26 @@ export function render(input, fs, dec, onProgress) {
   // the low band and the clipper take some bass too (kick transients): checked once more before the search, so the
   // check after it rarely has to add a shelf and search again
   if (planned && (clip.depth > 0 || low.maxGr > 0)) {
-    const spNow = analyseSpectrum(ch, fs, 300).bands, left0 = bassLoss(specPre, spNow) + prLow;
+    const spNow = analyseSpectrumS(ctx, ch, fs, 300).bands, left0 = bassLoss(specPre, spNow) + prLow;
     const left = left0 > 0 ? Math.min(left0, bassRise(specPre, spNow) + prLow) : left0;
     if (globalThis.FAM_DEBUG) console.log('BASS after clip', left.toFixed(2));
     const add = left < 0 ? Math.min(6 - bassComp, -left * 1.3) : Math.max(-6 - bassComp, -left);
-    if ((left < -0.5 && add > 0.3) || (left > 1 && add < -0.3)) { bassComp += add; for (const x of ch) applyCascade(x, [biquad('lowshelf', fs, 130, add, 0.7)]); remeasure(); }
+    if ((left < -0.5 && add > 0.3) || (left > 1 && add < -0.3)) { bassComp += add; for (const X of ch) applyCascadeS(ctx, X, [biquad('lowshelf', fs, 130, add, 0.7)]); remeasure(); }
   }
   progress(onProgress, 'clip', 1);
   // 4c) loudness: pre-gain + look-ahead true-peak limiter, iterated until the integrated loudness hits the target
-  const out = ch.map(() => new Float32Array(n)), scratch = new Float32Array(n);
-  let p0, gCap, g, lim, Lout, capped = false, hops, iters = 0, limP999 = 0;
+  const out = ch.map(() => ctx.alloc(n)), scratch = ctx.alloc(n);
+  let P0 = null, gCap, g, lim, Lout, capped = false, hops, iters = 0, limP999 = 0;
   const prepare = () => {
     // samples that can never reach the limiter (more than limCap + 10 dB below the loud peaks) skip interpolation
-    const spk = []; for (let i = 0, h = Math.max(1, Math.round(fs * 0.01)); i < n; i += h) { let m = 0; for (const x of ch) for (let j = i; j < Math.min(n, i + h); j++) { const a = x[j] < 0 ? -x[j] : x[j]; if (a > m) m = a; } if (m > 1e-5) spk.push(m); }
+    const spk = hopMax(ch, Math.max(1, Math.round(fs * 0.01)), 1e-5);
     spk.sort((x, y) => x - y);
     const floor = spk.length ? spk[Math.floor(spk.length * 0.99)] * mpow(10, -(limCap + 10) / 20) : 0;
-    p0 = peakEnvelope(ch, 16, 7, floor);
+    if (P0) P0.free();
+    P0 = peakEnvelopeS(ctx, ch, 16, 7, floor);
     // caps: the loud peaks (99.9th percentile of 10 ms maxima) get at most limCap dB of limiting, any single peak at most
     // limCap + 3 dB, and the pre-gain never exceeds +30 dB
-    const hop = Math.max(1, Math.round(fs * 0.01)), pk = [];
-    for (let i = 0; i < n; i += hop) { let m = 0; for (let j = i; j < Math.min(n, i + hop); j++) if (p0[j] > m) m = p0[j]; if (m > 1e-5) pk.push(m); }
+    const pk = hopMax([P0], Math.max(1, Math.round(fs * 0.01)), 1e-5);
     pk.sort((x, y) => x - y);
     const pTop = pk.length ? pk[Math.floor(pk.length * 0.999)] : 1, pMax = pk.length ? pk[pk.length - 1] : 1;
     gCap = Math.min(gMax, ceiling * mpow(10, limCap / 20) / pTop, ceiling * mpow(10, (dec.limSingle ?? limCap + 4) / 20) / pMax);
@@ -619,12 +660,12 @@ export function render(input, fs, dec, onProgress) {
   // measured exactly, and corrected with exact steps only if that differs by more than the tolerance
   let exact = false, slope = 1;
   const apply = () => {
-    lim = limiterGain(p0, g, ceiling, fs, { releaseMs: dec.limRelease * 0.75, stats: exact }, scratch);
+    lim = limiterGainS(ctx, P0, g, ceiling, fs, { releaseMs: dec.limRelease * 0.75, stats: exact }, scratch);
     if (exact) {
-      for (let c = 0; c < nc; c++) { const x = ch[c], y = out[c], s = lim.gain; for (let i = 0; i < n; i++) y[i] = x[i] * g * s[i]; }
-      hops = hopEnergies(out, fs);
+      for (let c = 0; c < nc; c++) { const X = ch[c], Y = out[c]; each((a, b) => { const x = X.read(a, b), y = Y.buf(a, b), s = scratch.read(a, b); for (let i = 0; i < b - a; i++) y[i] = x[i] * g * s[i]; Y.write(a, y); }); }
+      hops = hopEnergiesS(ctx, out, fs);
       Lout = integratedFromHops(hops, fs);
-    } else Lout = integratedFromHops(hopEnergiesGained(out[0], lim.gain, g, fs, n), fs);
+    } else Lout = integratedFromHops(hopEnergiesGainedS(ctx, out[0], scratch, g, fs, n), fs);
   };
   // secant iteration inside a bracket [lo, hi] of gains (falls back to bisection when the secant step leaves it)
   const search = (g0, maxIt) => {
@@ -649,7 +690,7 @@ export function render(input, fs, dec, onProgress) {
     g = gA;
   };
   const solveGain = (g0, maxIt) => {
-    kEnergy(ch, fs, out[0]); exact = false; slope = 1;
+    kEnergyS(ctx, ch, fs, out[0]); exact = false; slope = 1;
     search(g0, maxIt);
     exact = true; apply(); iters++;
     const err = dec.lufs - Lout;
@@ -667,7 +708,7 @@ export function render(input, fs, dec, onProgress) {
   let specOut = null, redo = false;
   const short = dec.lufs - Lout, wasCapped = capped;
   if (specPre) {
-    specOut = analyseSpectrum(out, fs);
+    specOut = analyseSpectrumS(ctx, out, fs);
     const loss0 = bassLoss(specPre, specOut.bands), loss = loss0 > 0 ? Math.min(loss0, bassRise(specPre, specOut.bands)) : loss0;
     if (globalThis.FAM_DEBUG) console.log('BASS@lim', loss.toFixed(2), 'HF@lim', bassLoss(specPre, specOut.bands, 4500, 10500).toFixed(2));
     // what the planned shelf did not cover (by more than 1 dB), or the whole loss when nothing was planned (more than
@@ -676,7 +717,7 @@ export function render(input, fs, dec, onProgress) {
     if ((loss < (planned ? -1 : -0.75) && add > 0.3) || (loss > 1 && add < -0.3)) {
       bassComp += add;
       const sh = [biquad('lowshelf', fs, 130, add, 0.7)];
-      for (const x of ch) applyCascade(x, sh);
+      for (const X of ch) applyCascadeS(ctx, X, sh);
       redo = true;
     }
   }
@@ -687,11 +728,11 @@ export function render(input, fs, dec, onProgress) {
   //     side down never raises a peak (max(|L|,|R|) = |M| + |S|), and the mono sum (= M) does not change. Narrowing is left alone.
   let widthFix = 0, smDrift = null;
   if (smRef !== null) {
-    smDrift = sideMidDb(out) - smRef;
+    smDrift = sideMidDbS(ctx, out) - smRef;
     if (smDrift > SM_DRIFT) {
       widthFix = -(smDrift - SM_AIM);
-      const k = mpow(10, widthFix / 20), [L, R] = ch;
-      for (let i = 0; i < n; i++) { const m = 0.5 * (L[i] + R[i]), s = 0.5 * (L[i] - R[i]) * k; L[i] = m + s; R[i] = m - s; }
+      const k = mpow(10, widthFix / 20), [XL, XR] = ch;
+      each((a, b) => { const L = XL.read(a, b), R = XR.read(a, b); for (let i = 0; i < b - a; i++) { const m = 0.5 * (L[i] + R[i]), s = 0.5 * (L[i] - R[i]) * k; L[i] = m + s; R[i] = m - s; } XL.write(a, L); XR.write(a, R); });
       redo = true;
     }
   }
@@ -719,12 +760,16 @@ export function render(input, fs, dec, onProgress) {
     if (!rescued && rescue(dec.lufs - Lout)) { pTop = prepare(); solveGain(g, 12); }
   }
   // final limiter: P99.9 of the gain reduction on the loud peaks (what the cap limits)
-  { const a = []; for (let i = 0, h = Math.max(1, Math.round(fs * 0.01)); i < n; i += h) { let m = 1; for (let j = i; j < Math.min(n, i + h); j++) if (lim.gain[j] < m) m = lim.gain[j]; a.push(m); } a.sort((x, y) => x - y); limP999 = -20 * mlog10(a[Math.floor(a.length * 0.001)] || 1); }
+  { const a = []; hopScan(ctx, [lim.gain], Math.max(1, Math.round(fs * 0.01)), ([v], o, len) => { let m = 1; for (let j = o; j < o + len; j++) if (v[j] < m) m = v[j]; a.push(m); }); a.sort((x, y) => x - y); limP999 = -20 * mlog10(a[Math.floor(a.length * 0.001)] || 1); }
   // 5) verify true peak with the meter; tighten the ceiling if the interpolated peak overshoots
   // the 4x meter can under-read a continuous-time peak by ~0.1 dB on bright material: keep 0.15 dB of safety
   const tpSafe = tpTarget * mpow(10, -0.15 / 20);
   // the meter interpolates only where the limiter's envelope says the output comes within 1 dB of the ceiling
-  const tpOf = () => { const est = scratch2 || (scratch2 = new Float32Array(n)); const s = lim.gain; for (let i = 0; i < n; i++) est[i] = p0[i] * g * s[i]; return truePeakNear(out, est, tpSafe); };
+  const tpOf = () => {
+    const EST = scratch2 || (scratch2 = ctx.alloc(n));
+    each((a, b) => { const est = EST.buf(a, b), p0 = P0.read(a, b), s = scratch.read(a, b); for (let i = 0; i < b - a; i++) est[i] = p0[i] * g * s[i]; EST.write(a, est); });
+    return truePeakNearS(ctx, out, EST, tpSafe);
+  };
   let scratch2 = null;
   let tpOut = tpOf();
   const tighten = () => { let t = 0; for (let k = 0; k < 3 && tpOut > tpSafe; k++) { ceiling *= tpSafe / tpOut * mpow(10, -0.03 / 20); apply(); tpOut = tpOf(); specOut = null; t++; } return t; };
@@ -733,24 +778,26 @@ export function render(input, fs, dec, onProgress) {
   if (tighten() && !capped && Math.abs(dec.lufs - Lout) >= 0.1) { pTop = prepare(); solveGain(g, 8); tpOut = tpOf(); tighten(); }
   // 6) output guard: no NaN/Inf, no sample above the ceiling, true peak at or under the target – otherwise scale down
   let bad = 0;
-  for (const y of out) for (let i = 0; i < n; i++) if (!Number.isFinite(y[i])) { y[i] = 0; bad++; }
+  for (const Y of out) each((a, b) => { const y = Y.read(a, b); let k = 0; for (let i = 0; i < b - a; i++) if (!Number.isFinite(y[i])) { y[i] = 0; k++; } if (k) { bad += k; Y.write(a, y); } });
   if (bad > n * nc * 1e-4) throw new Error('The engine produced invalid samples on this file. Please tell us at hello@freeaimastering.com.');
   if (tpOut > tpSafe || bad) {
-    tpOut = truePeak(out);
-    if (tpOut > tpSafe) { specOut = null; const k = tpSafe / tpOut; for (const y of out) for (let i = 0; i < n; i++) y[i] *= k; tpOut = truePeak(out); hops = hopEnergies(out, fs); Lout = integratedFromHops(hops, fs); }
+    tpOut = truePeakS(ctx, out);
+    if (tpOut > tpSafe) { specOut = null; const k = tpSafe / tpOut; for (const Y of out) each((a, b) => { const y = Y.read(a, b); for (let i = 0; i < b - a; i++) y[i] *= k; Y.write(a, y); }); tpOut = truePeakS(ctx, out); hops = hopEnergiesS(ctx, out, fs); Lout = integratedFromHops(hops, fs); }
   }
   progress(onProgress, 'verify', 1);
   const missDb = Lout - dec.lufs;
+  const smOut = smRef !== null && widthFix ? sideMidDbS(ctx, out) - smRef : smDrift;
+  for (const X of ch) X.free(); P0.free(); scratch.free(); if (scratch2) scratch2.free();
   return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
     gainCapped: capped && g >= gMax * 0.999, lufsOut: Lout, missDb, iters, tpOut: toDb(tpOut), ceilingDb: toDb(ceiling), bestClean: capped ? Lout : null,
-    widthFix, smDrift, smOut: smRef !== null && widthFix ? sideMidDb(out) - smRef : smDrift } };
+    widthFix, smDrift, smOut } };
 }
 
 // What the final limiter will take from the bass and from the top relative to the mids (dB, negative = lost), from the
 // planning model's decimated gain sD (one value per D samples): bands 45-130 Hz, 200 Hz-2 kHz and 4.5-10 kHz of the mid
 // signal, energy weighted with the gain squared.
-function predictBandLoss(ch, fs, D, sD) {
-  const n = ch[0].length, nc = ch.length;
+function predictBandLossS(ctx, CH, fs, D, sD) {
+  const n = CH[0].n, nc = CH.length;
   // three band-passes run sample by sample (no full-length buffers): 45-130 Hz and 4.5-10 kHz as a high-pass + low-pass
   // pair, 200 Hz-2 kHz as one constant-gain band-pass; precise enough for an energy ratio
   const hp = (f) => biquad('highpass', fs, f, 0, Math.SQRT1_2), lp = (f) => biquad('lowpass', fs, Math.min(f, fs * 0.45), 0, Math.SQRT1_2);
@@ -763,9 +810,9 @@ function predictBandLoss(ch, fs, D, sD) {
   const BL = 8192, WU = 1024;
   for (let b0 = 0; b0 < n; b0 += 2 * BL) {
     z.fill(0);
-    const a0 = Math.max(0, b0 - WU), b1 = Math.min(n, b0 + BL);
+    const a0 = Math.max(0, b0 - WU), b1 = Math.min(n, b0 + BL), ch = CH.map(X => X.read(a0, b1));
     for (let i = a0; i < b1; i++) {
-      let m = 0; for (let c = 0; c < nc; c++) m += ch[c][i];
+      let m = 0; for (let c = 0; c < nc; c++) m += ch[c][i - a0];
       const use = i >= b0, g = sD[(i / D) | 0], g2 = g * g;
       for (let k = 0; k < nb; k++) {
         let v = m;
@@ -799,8 +846,9 @@ function bassRise(pre, post) {
 // Leveller: slow gain riding that raises quiet passages toward the loud sections (never above them, never the noise
 // floor), only as much as needed to gain `needDb` of integrated loudness, at most maxDb. Works on 100 ms K-weighted
 // hops with a centred 3 s window; the gain curve is smoothed over about a second. In place. Returns { maxGr, gainDb }.
-export function leveller(ch, fs, hops, needDb, maxDb, ratio = 0.75) {
-  const { sums, hop } = hops, nh = sums.length, n = ch[0].length;
+export function leveller(ch, fs, hops, needDb, maxDb, ratio = 0.75) { return levellerS(memCtx(), asArr(ch), fs, hops, needDb, maxDb, ratio); }
+export function levellerS(ctx, CH, fs, hops, needDb, maxDb, ratio = 0.75) {
+  const { sums, hop } = hops, nh = sums.length, n = CH[0].n;
   if (nh < 40) return { maxGr: 0, gainDb: 0 };
   const st = new Float64Array(nh); { let s = 0, w = 0; const W = 15; for (let k = 0; k < Math.min(nh, W); k++) { s += sums[k]; w++; }
     for (let h = 0; h < nh; h++) { if (h + W < nh) { s += sums[h + W]; w++; } if (h - W - 1 >= 0) { s -= sums[h - W - 1]; w--; } st[h] = -0.691 + 10 * mlog10(Math.max(s, 1e-30) / (w * hop)); } }
@@ -825,27 +873,43 @@ export function leveller(ch, fs, hops, needDb, maxDb, ratio = 0.75) {
   if (mx < 0.1) return { maxGr: 0, gainDb: 0 };
   // per-sample gain: linear interpolation between hop centres
   const lin = Float64Array.from(best, v => mpow(10, v / 20));
-  for (const x of ch) for (let i = 0; i < n; i++) { const t = i / hop - 0.5, h0 = Math.max(0, Math.min(nh - 1, Math.floor(t))), h1 = Math.min(nh - 1, h0 + 1), f = clamp(t - h0, 0, 1); x[i] *= lin[h0] + (lin[h1] - lin[h0]) * f; }
+  for (const X of CH) for (let s = 0; s < n; s += ctx.BL) {
+    const e = Math.min(n, s + ctx.BL), x = X.read(s, e);
+    for (let i = s; i < e; i++) { const t = i / hop - 0.5, h0 = Math.max(0, Math.min(nh - 1, Math.floor(t))), h1 = Math.min(nh - 1, h0 + 1), f = clamp(t - h0, 0, 1); x[i - s] *= lin[h0] + (lin[h1] - lin[h0]) * f; }
+    X.write(s, x);
+  }
   return { maxGr: mx, gainDb: gMaxGain };
 }
 
-function multiband(ch, fs, dec) {
-  const nc = ch.length, n = ch[0].length;
-  const lows = ch.map(x => lowpassZP(x, fs, 150));
-  const rest = ch.map((x, c) => { const r = new Float32Array(n); for (let i = 0; i < n; i++) r[i] = x[i] - lows[c][i]; return r; });
-  const mids = rest.map(x => lowpassZP(x, fs, 3000));
-  const highs = rest.map((x, c) => { for (let i = 0; i < n; i++) x[i] -= mids[c][i]; return x; });
+function multibandS(ctx, CH, fs, dec) {
+  const nc = CH.length, n = CH[0].n, BL = ctx.BL, each = fn => { for (let s = 0; s < n; s += BL) fn(s, Math.min(n, s + BL)); };
+  const lows = CH.map(X => lowpassZPS(ctx, X, fs, 150));
+  const rest = CH.map((X, c) => { const Rr = ctx.alloc(n); each((a, b) => { const x = X.read(a, b), lo = lows[c].read(a, b), r = Rr.buf(a, b); for (let i = 0; i < b - a; i++) r[i] = x[i] - lo[i]; Rr.write(a, r); }); return Rr; });
+  const mids = rest.map(X => lowpassZPS(ctx, X, fs, 3000));
+  const highs = rest.map((X, c) => { each((a, b) => { const x = X.read(a, b), m = mids[c].read(a, b); for (let i = 0; i < b - a; i++) x[i] -= m[i]; X.write(a, x); }); return X; });
   const cfg = [[lows, 1.15, 20, 220], [mids, 1, 12, 160], [highs, 0.9, 5, 100]];
-  const bands = cfg.map(([b, k, att, rel]) => { const { threshold } = autoThreshold(b, fs, dec.glue * k, dec.ratio); return compress(b, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: att + dec.attackMs * 0.3, releaseMs: rel }); });
-  for (let c = 0; c < nc; c++) { const x = ch[c]; for (let i = 0; i < n; i++) x[i] = lows[c][i] + mids[c][i] + highs[c][i]; }
+  const bands = cfg.map(([b, k, att, rel]) => { const { threshold } = autoThresholdS(ctx, b, fs, dec.glue * k, dec.ratio); return compressS(ctx, b, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: att + dec.attackMs * 0.3, releaseMs: rel }); });
+  for (let c = 0; c < nc; c++) { const X = CH[c]; each((a, b) => { const x = X.buf(a, b), l = lows[c].read(a, b), m = mids[c].read(a, b), h = highs[c].read(a, b); for (let i = 0; i < b - a; i++) x[i] = l[i] + m[i] + h[i]; X.write(a, x); }); }
+  for (const A of [...lows, ...mids, ...highs]) A.free();
   return { avgGr: bands.reduce((s, b) => s + b.avgGr, 0) / 3, maxGr: Math.max(...bands.map(b => b.maxGr)), bands };
 }
 
+// visit the hops [i, i + h) from 0 (the last one shorter) with views of the arrays that cover whole hops; cb(views, offset, len)
+function hopScan(ctx, AS, h, cb) {
+  const n = AS[0].n;
+  for (let S = 0; S < n; S += ctx.BL) {
+    const E = Math.min(n, S + ctx.BL), b0 = Math.ceil(S / h) * h; if (b0 >= E) continue;
+    const b1 = Math.min(n, Math.floor((E - 1) / h) * h + h), vs = AS.map(A => A.read(b0, b1));
+    for (let i = b0; i < E; i += h) cb(vs, i - b0, Math.min(n, i + h) - i);
+  }
+}
+
 // Analysis of the rendered result, reusing what the render already measured (hop energies, true peak).
-export function analyseResult(r, fs, before) {
+export function analyseResult(r, fs, before) { return analyseResultS(memCtx(), { ...r, channels: asArr(r.channels) }, fs, before); }
+export function analyseResultS(ctx, r, fs, before) {
   const st = shortTermFromHops(r.hops);
   return { fs, channels: r.channels.length, seconds: before.seconds, lufs: integratedFromHops(r.hops, fs), lra: lraFromShortTerm(st), stMax: Math.max(...st),
-    tpDb: toDb(r.tpLin), ...(({ peak, ...ls }) => ls)(levelStats(r.channels)), spectrum: r.spectrum || analyseSpectrum(r.channels, fs), shortTerm: st };
+    tpDb: toDb(r.tpLin), ...(({ peak, ...ls }) => ls)(levelStatsS(ctx, r.channels)), spectrum: r.spectrum || analyseSpectrumS(ctx, r.channels, fs), shortTerm: st };
 }
 
 // Full pipeline: analysis of input (and optional reference), decisions, render, analysis of the result.
@@ -862,21 +926,27 @@ export function master(channels, fs, settings, ref, onProgress) {
 // two cannot drift apart (2026-12-03: the worker had skipped the fallback below). decide -> render -> fallback -> fades
 // (after the limiter, so nothing reacts to them) -> analysis of the result.
 export function masterTake(channels, fs, before, settings, ref, edit, onProgress) {
+  const t = masterTakeS(memCtx(), asArr(channels), fs, before, settings, ref, edit, onProgress);
+  t.r.channels = t.r.channels.map(wholeOf);
+  return t;
+}
+// the same over renderer arrays (ctx = diskCtx(...) for a long file); the master's arrays are r.channels (caller frees)
+export function masterTakeS(ctx, IN, fs, before, settings, ref, edit, onProgress) {
   let dec = decide(before, settings, ref || null);
-  let r = render(channels, fs, dec, onProgress);
+  let r = renderS(ctx, IN, fs, dec, onProgress);
   // never quieter than the input when the target is above it (third review D4): the chain is replaced by gain plus the
   // limiter (EQ, tone and stereo stay), and the louder of the two masters is kept
   if (dec.lufs > before.lufs + 0.1) {
     const L1 = integratedFromHops(r.hops, fs);
     if (L1 < before.lufs - 0.1) {
       const dec2 = { ...dec, glue: 0, multiband: false, fastGr: 0, clipMax: 0, rescueClip: 0, levMax: 0, lowMax: 0, fallback: true };
-      const r2 = render(channels, fs, dec2, onProgress);
-      if (integratedFromHops(r2.hops, fs) > L1) { dec = dec2; r = r2; }
+      const r2 = renderS(ctx, IN, fs, dec2, onProgress);
+      if (integratedFromHops(r2.hops, fs) > L1) { for (const X of r.channels) X.free(); dec = dec2; r = r2; } else for (const X of r2.channels) X.free();
     }
   }
   releaseBuffers();
-  if (edit && (edit.fadeIn > 0 || edit.fadeOut > 0)) { applyFades(r.channels, fs, edit.fadeIn, edit.fadeOut); r.hops = hopEnergies(r.channels, fs); r.tpLin = truePeak(r.channels); r.spectrum = null; }
-  return { dec, r, after: analyseResult(r, fs, before) };
+  if (edit && (edit.fadeIn > 0 || edit.fadeOut > 0)) { applyFadesS(ctx, r.channels, fs, edit.fadeIn, edit.fadeOut); r.hops = hopEnergiesS(ctx, r.channels, fs); r.tpLin = truePeakS(ctx, r.channels); r.spectrum = null; }
+  return { dec, r, after: analyseResultS(ctx, r, fs, before) };
 }
 
 export { waveformPeaks, GENRES };

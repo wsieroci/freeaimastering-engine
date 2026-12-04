@@ -1,5 +1,6 @@
 // Biquad design (RBJ Audio EQ Cookbook) and processing. Coefficients normalised by a0: [b0,b1,b2,a1,a2].
 import { mcos, mlog10, mpow, msin } from './m.js';
+import { MemArr, memCtx, wholeOf } from './arr.js';
 export function biquad(type, fs, f0, gainDb = 0, Q = Math.SQRT1_2) {
   const A = mpow(10, gainDb / 40), w0 = 2 * Math.PI * f0 / fs, c = mcos(w0), s = msin(w0), al = s / (2 * Q);
   let b0, b1, b2, a0, a1, a2;
@@ -33,9 +34,16 @@ export function biquadDb(co, fs, f) {
 export function applyCascade(x, cascade, out = x) {
   const n = x.length, m = cascade.length;
   if (!m) { if (out !== x) out.set(x); return out; }
-  const z1 = new Float64Array(m), z2 = new Float64Array(m);
-  const co = cascade.map(c => Float64Array.from(c));
-  for (let i = 0; i < n; i++) {
+  const st = cascadeState(cascade);
+  runCascade(st, x, out, 0, n, 1);
+  return out;
+}
+// filter state of a cascade (coefficients + memory), carried from block to block by the block renderer
+export function cascadeState(cascade) { const m = cascade.length; return { m, co: cascade.map(c => Float64Array.from(c)), z1: new Float64Array(m), z2: new Float64Array(m) }; }
+// run samples x[i] for i = a, a+d, ... (d = 1 forward, -1 backward, b excluded) through the cascade into out[i]
+export function runCascade(st, x, out, a, b, d) {
+  const { m, co, z1, z2 } = st;
+  for (let i = a; i !== b; i += d) {
     let v = x[i];
     for (let k = 0; k < m; k++) {
       const c = co[k];
@@ -46,23 +54,51 @@ export function applyCascade(x, cascade, out = x) {
     }
     out[i] = v;
   }
-  return out;
+}
+// applyCascade over a renderer array (arr.js) X -> Y (may be X), block by block
+export function applyCascadeS(ctx, X, cascade, Y = X) {
+  const n = X.n;
+  if (!cascade.length) { if (Y !== X) for (let s = 0; s < n; s += ctx.BL) { const e = Math.min(n, s + ctx.BL); Y.write(s, X.read(s, e)); } return Y; }
+  const st = cascadeState(cascade);
+  for (let s = 0; s < n; s += ctx.BL) {
+    const e = Math.min(n, s + ctx.BL), x = X.read(s, e), out = Y === X ? x : Y.buf(s, e);
+    runCascade(st, x, out, 0, e - s, 1);
+    Y.write(s, out);
+  }
+  return Y;
 }
 
 // Zero-phase filtering (forward + backward pass) with simple edge padding. Used for complementary crossovers.
-export function filtfilt(x, cascade) {
-  const n = x.length, pad = Math.min(n - 1, 4096);
-  const buf = new Float32Array(n + 2 * pad);
-  for (let i = 0; i < pad; i++) { buf[i] = 2 * x[0] - x[pad - i]; buf[n + pad + i] = 2 * x[n - 1] - x[n - 2 - i]; }
-  buf.set(x, pad);
-  applyCascade(buf, cascade);
-  buf.reverse();
-  applyCascade(buf, cascade);
-  buf.reverse();
-  return buf.subarray(pad, pad + n).slice();
+export function filtfilt(x, cascade) { return wholeOf(filtfiltS(memCtx(), new MemArr(x), cascade)); }
+// The same over a renderer array: the padded signal is filtered forward into a scratch array, then backward block by block
+// from the end (the backward pass of the front padding is not needed: its output is dropped). Returns a new array.
+export function filtfiltS(ctx, X, cascade) {
+  const n = X.n, pad = Math.min(n - 1, 4096), N2 = n + 2 * pad, BL = ctx.BL;
+  const head = X.read(0, Math.min(n, pad + 1)).slice(), tail = X.read(Math.max(0, n - 1 - pad), n).slice(), t0 = Math.max(0, n - 1 - pad);
+  const x0 = head[0], xl = tail[tail.length - 1];
+  const T = ctx.alloc(N2), fw = cascadeState(cascade);
+  for (let s = 0; s < N2; s += BL) {
+    const e = Math.min(N2, s + BL), b = T.buf(s, e);
+    // padded signal: 2 x[0] - x[pad - i] before, x, 2 x[n-1] - x[n-2-i] after (Float32 like the original buffer)
+    for (let p = s; p < Math.min(e, pad); p++) b[p - s] = 2 * x0 - head[pad - p];
+    const a1 = Math.max(s, pad), b1 = Math.min(e, pad + n);
+    if (b1 > a1) b.set(X.read(a1 - pad, b1 - pad), a1 - s);
+    for (let p = Math.max(s, pad + n); p < e; p++) b[p - s] = 2 * xl - tail[n - 2 - (p - pad - n) - t0];
+    runCascade(fw, b, b, 0, e - s, 1);
+    T.write(s, b);
+  }
+  const O = ctx.alloc(n), bw = cascadeState(cascade);
+  for (let e = N2; e > pad; e -= Math.min(BL, e - pad)) {
+    const s = Math.max(pad, e - BL), v = T.read(s, e), o = O.buf(s - pad, e - pad);
+    runCascade(bw, v, o, e - s - 1, -1, -1);
+    O.write(s - pad, o);
+  }
+  T.free();
+  return O;
 }
 
 // Butterworth 2nd-order low-pass, used twice in filtfilt => zero-phase 4th-order magnitude (-6 dB at fc).
 export function lowpassZP(x, fs, fc) {
   return filtfilt(x, [biquad('lowpass', fs, fc, 0, Math.SQRT1_2)]);
 }
+export function lowpassZPS(ctx, X, fs, fc) { return filtfiltS(ctx, X, [biquad('lowpass', fs, fc, 0, Math.SQRT1_2)]); }

@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.3 (2026-12-03) – engine sha256 6f6ce5454022
+## 2026.12.4 (2026-12-04) – engine sha256 aa97bb9efe40
+
+- Pro round 3: long files – up to 3 hours instead of 20 minutes – are mastered in blocks from the browser’s private storage on your device (block renderer; same engine, output identical sample for sample); a 60-minute 48 kHz stereo file took 2.3 min with 0.78 GB of tab memory. Sound unchanged.
+- Real songs on target: −14 56/64 · −11 47/64 · −9 43/64 · 0 true-peak overs
+
+## 2026-12-03
 
 - Pro round 2: the stereo image is kept (when compression and limiting would make the mix more than 1.2 dB wider, the sides are turned down before the limiter); the studio and the new command-line tool share one render path and deterministic maths, so both give the same file bit for bit; engine source published (MIT).
 - Real songs on target: −14 56/64 · −11 47/64 · −9 43/64 · 0 true-peak overs

@@ -1,7 +1,15 @@
 // AIFF / AIFF-C decoder (PCM 8/16/24/32 big-endian, 'sowt' little-endian, 'fl32'/'fl64' float). Browsers other than
 // Safari cannot decode AIFF, so we do it ourselves; this also keeps the file's own sample rate.
 export function decodeAiff(ab) {
-  const v = new DataView(ab), id = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  const v = new DataView(ab), f = aiffInfo(new Uint8Array(ab), ab.byteLength);
+  const n = f.n, ch = Array.from({ length: f.nc }, () => new Float32Array(n));
+  let p = f.data;
+  for (let i = 0; i < n; i++) for (let c = 0; c < f.nc; c++) { ch[c][i] = aiffSample(v, p, f); p += f.bps; }
+  return { channels: ch, fs: f.fs, bits: f.bits };
+}
+// where the samples of an AIFF are (from its first bytes, up to the SSND chunk header): { nc, fs, bits, bps, le, flt, data, n }
+export function aiffInfo(head, fileSize) {
+  const v = new DataView(head.buffer, head.byteOffset, head.byteLength), id = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
   if (id(0) !== 'FORM' || (id(8) !== 'AIFF' && id(8) !== 'AIFC')) throw new Error('not an AIFF file');
   let o = 12, nc = 0, frames = 0, bits = 0, fs = 0, comp = 'NONE', ssnd = -1;
   while (o + 8 <= v.byteLength) {
@@ -12,26 +20,22 @@ export function decodeAiff(ab) {
       fs = Math.round((hi * Math.pow(2, -31) + lo * Math.pow(2, -63)) * Math.pow(2, exp - 16383));
       if (id(8) === 'AIFC' && size >= 22) comp = id(o + 26);
     }
-    if (cid === 'SSND') ssnd = o + 16 + v.getUint32(o + 8);
+    if (cid === 'SSND' && o + 12 <= v.byteLength) ssnd = o + 16 + v.getUint32(o + 8);   // COMM may follow SSND (scanned while the bytes reach)
     o += 8 + size + (size & 1);
   }
   if (ssnd < 0 || !nc) throw new Error('AIFF without audio data');
   const le = comp === 'sowt', flt = comp === 'fl32' || comp === 'FL32' || comp === 'fl64' || comp === 'FL64';
   if (!['NONE', 'sowt', 'fl32', 'FL32', 'fl64', 'FL64', 'twos'].includes(comp)) throw new Error('compressed AIFF-C (' + comp + ') is not supported');
   const bps = flt ? (comp.toLowerCase() === 'fl64' ? 8 : 4) : Math.ceil(bits / 8);
-  const n = Math.min(frames, Math.floor((v.byteLength - ssnd) / (bps * nc)));
-  const ch = Array.from({ length: nc }, () => new Float32Array(n));
-  let p = ssnd;
-  for (let i = 0; i < n; i++) for (let c = 0; c < nc; c++) {
-    let x;
-    if (flt) x = bps === 8 ? v.getFloat64(p, le) : v.getFloat32(p, le);
-    else if (bps === 1) x = v.getInt8(p) / 128;
-    else if (bps === 2) x = v.getInt16(p, le) / 32768;
-    else if (bps === 3) { let q = le ? (v.getUint8(p) | (v.getUint8(p + 1) << 8) | (v.getUint8(p + 2) << 16)) : ((v.getUint8(p) << 16) | (v.getUint8(p + 1) << 8) | v.getUint8(p + 2)); if (q & 0x800000) q -= 0x1000000; x = q / 8388608; }
-    else x = v.getInt32(p, le) / 2147483648;
-    ch[c][i] = x; p += bps;
-  }
-  return { channels: ch, fs, bits };
+  return { nc, fs, bits, bps, le, flt, data: ssnd, n: Math.min(frames, Math.floor((fileSize - ssnd) / (bps * nc))) };
+}
+export function aiffSample(v, p, f) {
+  const { flt, bps, le } = f;
+  if (flt) return bps === 8 ? v.getFloat64(p, le) : v.getFloat32(p, le);
+  if (bps === 1) return v.getInt8(p) / 128;
+  if (bps === 2) return v.getInt16(p, le) / 32768;
+  if (bps === 3) { let q = le ? (v.getUint8(p) | (v.getUint8(p + 1) << 8) | (v.getUint8(p + 2) << 16)) : ((v.getUint8(p) << 16) | (v.getUint8(p + 1) << 8) | v.getUint8(p + 2)); if (q & 0x800000) q -= 0x1000000; return q / 8388608; }
+  return v.getInt32(p, le) / 2147483648;
 }
 
 // Sample rate from the container header, so compressed files can be decoded at their own rate.
