@@ -1,6 +1,6 @@
 {
   "name": "freeaimastering-engine",
-  "version": "2026.12.5",
+  "version": "2026.12.5-2",
   "description": "Rule-based mastering engine of freeaimastering.com: loudness (ITU-R BS.1770), true-peak limiting, EQ to measured genre targets, compression, clipping. Pure JavaScript, no dependencies; runs in a Web Worker or in Node.",
   "license": "MIT",
   "type": "module",

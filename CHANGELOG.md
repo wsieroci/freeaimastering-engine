@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.5 (2026-12-04) – engine sha256 eb60754817aa
+## 2026.12.5-2 (2026-12-05) – engine sha256 26410e428ae6
+
+- Already-mastered files: the density test now caps the true peak at 0 dBFS, so a loud released MP3 or AAC (whose decoded peaks overshoot full scale by 0.5–3 dB) is recognised as already mastered and gets level, ceiling and a light EQ only – no glue compression and no clipper. Songs that are not already loud are unchanged (every render of the 64-song set is identical).
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-04
 
 - Pro round 4: less pumping at Competitive (−11 LUFS) – the glue compressor releases over 1.5 s and no longer reacts to the kick and bass below 300 Hz, and the limiter recovers more slowly (a master held back by the limiter’s cap is checked again with the normal recovery and the louder one is kept); measured on real songs the level swing of the 2.5–7 kHz band with the beat went from 3.1 to 2.53 dB in the median. Top-end cuts above 6 kHz now stay within 1.5 dB on every mix (harshness is corrected below 6 kHz). Cost: a few masters that stop at the limiter’s cap (“best clean master”) are 0.06–0.25 LU quieter.
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs

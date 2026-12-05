@@ -156,6 +156,7 @@ export function profileCorrection(measured, prof, strength, opt = {}) {
 }
 
 // ---------- decisions ----------
+export const MASTERED_PLR = 10;
 export function decide(an, s, ref) {
   const fs = an.fs;
   const prof = s.profileOverride || targetProfile(s.genre);
@@ -167,17 +168,25 @@ export function decide(an, s, ref) {
   // normal loud path stay. Its loudness (and the reference-style glue rule) apply only when s.refLoud is on. s.refStrength
   // (0..1, default 0.6) scales how much of the measured difference the EQ corrects; 0 = no reference EQ at all.
   const refL = !!(ref && s.refLoud), refK = ref ? clamp(s.refStrength ?? 0.6, 0, 1) : 0;
-  const mastered = !refL && an.lufs > -11 && plr < 9.5;
+  // review 5 (R5-10, 2026-12-05): density for this test from the true peak capped at 0 dBFS. A lossy decode (MP3/AAC) overshoots a
+  // master limited at about 0 dBFS by 0.5-3 dB (measured: song230 +0.6, FMA 7484 +2.0, 110782 +3.2 dBTP), which made released loud
+  // MP3s look dynamic (TP-based PLR 10-13) and sent them through the full chain – EQ, up to 4 dB glue and 4.4 dB limiting on a file
+  // that was then turned down. Capped at 0 dBFS they read PLR 7.9-9.9; the limit moves from 9.5 to 10 so that a master limited at
+  // 0 dBFS and −10 LUFS counts. No song of the 64-song gate is louder than −12.5 LUFS, so the gate rows cannot change.
+  // The paths below (at target, already limited) keep priority, so our own masters fed back in are treated exactly as before.
+  const plrM = Math.min(an.tpDb, 0) - an.lufs;
+  const mastered0 = !refL && an.lufs > -11 && plr < 9.5;
   // "do no harm" (pro review PRO-04, 2026-12-03): a file that is already within 1 LU of the target and no denser than the
   // target allows (PLR at most the ceiling-to-target distance + 1.5 dB) – typically our own master fed back in, or a mix
   // with a limiter on the bus – gets level and ceiling only: no glue, fast compressor, clipper, leveller or clean-up
   // high-pass, EQ at 35 %. Mastering a master again then changes (almost) nothing.
-  const atTarget = !refL && !mastered && Math.abs(an.lufs - s.lufs) <= 1.0 && plr <= (s.tp - s.lufs) + 1.5;
+  const atTarget = !refL && !mastered0 && Math.abs(an.lufs - s.lufs) <= 1.0 && plr <= (s.tp - s.lufs) + 1.5;
   // ... and a file that is already limited to this ceiling (true peak within 0.35 dB under it, the loudest 1 % of its 10 ms
   // peaks within 1.2 dB of each other – a limiter's flat top) but quieter than the target: our own "best clean master" fed
   // back in, or a master someone stopped early on purpose. Pushing it would only add another layer of limiting, so it keeps
   // its level and gets the ceiling only. A peak-normalised mix (few peaks near the top, spread several dB) is not caught.
-  const limitedBelow = !refL && !mastered && !atTarget && an.tpDb >= s.tp - 0.35 && an.tpDb <= s.tp + 0.05 && (an.clip ? an.clip.topSpreadDb : 99) <= 1.2 && an.lufs < s.lufs - 1;
+  const limitedBelow = !refL && !mastered0 && !atTarget && an.tpDb >= s.tp - 0.35 && an.tpDb <= s.tp + 0.05 && (an.clip ? an.clip.topSpreadDb : 99) <= 1.2 && an.lufs < s.lufs - 1;
+  const mastered = mastered0 || (!refL && !atTarget && !limitedBelow && an.lufs > -11 && plrM < MASTERED_PLR);
   const keep = atTarget || limitedBelow, light = mastered || keep;
   // clipped: flat-topped runs only (third review: overs are intact audio in float/lossy files, see clipStats)
   const clipped = !!(an.clip && an.clip.clipPerMin > 3);

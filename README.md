@@ -5,7 +5,7 @@ here with a command-line tool. Rule-based DSP (an expert system, no machine lear
 EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
 true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
 
-Version 2026.12.5 · engine sha256 `eb60754817aa` (the hash the website prints in its
+Version 2026.12.5-2 · engine sha256 `26410e428ae6` (the hash the website prints in its
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
 
 ## The website
