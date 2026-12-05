@@ -5,8 +5,18 @@ here with a command-line tool. Rule-based DSP (an expert system, no machine lear
 EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
 true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
 
-Version 2026.12.4-2 · engine sha256 `eb60754817aa` (the hash the website prints in its
+Version 2026.12.5 · engine sha256 `eb60754817aa` (the hash the website prints in its
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
+
+## The website
+
+[freeaimastering.com](https://www.freeaimastering.com/) runs this engine in the browser tab: free, no account, no paid
+tier, and the song is never uploaded (0 uploads, 0 third-party requests). In: WAV, AIFF, FLAC, MP3, M4A. Out: WAV or FLAC
+(16-bit dithered, 24-bit, 32-bit float), MP3 320 kbps or V0, AAC/Opus where the browser has the encoder. Level-matched
+before/after, a report of every stage, versions, release files for distributors, album and batch mastering.
+Loudness presets: Streaming -14, Competitive -11, Club -9, Apple Music -16 LUFS. Defaults: -11 for hip hop, trap, EDM,
+pop, rock and metal, -14 for other genres; with "Any genre" the studio starts a file that is already louder than -13 LUFS
+at -11 (the command line below keeps -14 unless you pass `--target`; recall strings from the studio always carry the target).
 
 ## Command line
 
