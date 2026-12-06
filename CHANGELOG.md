@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.5-2 (2026-12-05) – engine sha256 26410e428ae6
+## 2026.12.6 (2026-12-06) – engine sha256 f58bbbcc6df7
+
+- New opt-in controls under Advanced → Stage limits: switch off or cap each stage (corrective EQ, glue compressor, clipper, limiter, high-pass, fast compressor) – when a limit stops the song short of its loudness, it ends at its best clean level and the report names the stage; limiter character “Clean” (slower recovery, less pumping on beat-driven songs at −11 and −9 LUFS, a little quieter – the report says how much louder Standard would be); a reference track now travels as data in the recall string, so the string alone reproduces the master. Nothing changes unless you set them: every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-05
 
 - Already-mastered files: the density test now caps the true peak at 0 dBFS, so a loud released MP3 or AAC (whose decoded peaks overshoot full scale by 0.5–3 dB) is recognised as already mastered and gets level, ceiling and a light EQ only – no glue compression and no clipper. Songs that are not already loud are unchanged (every render of the 64-song set is identical).
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs

@@ -2,7 +2,7 @@
 # with meters that are not the engine's: pyloudnorm (LUFS), scipy resample_poly 8x/16x (true peak), ffmpeg ebur128
 # (LUFS, LRA, TP), lossy codecs -> decode -> true peak 8x (Apple AAC 256 via afconvert, LAME 320, libvorbis q9, libopus 128).
 # From Fable's analyse.py (pro review, unchanged meters).
-#   python tests/quality/pro_measure.py <in.f32 stereo 44.1k> <out.wav> <tag>  -> one JSON line
+#   python tests/quality/pro_measure.py <in.f32 stereo 44.1k> <out.wav> <tag>  -> one JSON line   (env FAM_FS: rate of the input, default 44100)
 # env: SKIP_IN=1 skip the input measurement; PM_CODECS=aac256,mp3_320 (default) or all; PM_AUTO=1 emulate the studio's
 # automatic post-codec control of the 'Auto' ceiling (PRO-01): when the AAC copy peaks above -0.5 dBTP the whole master is
 # lowered by the excess (rounded up to 0.1 dB, + 0.1 dB, the same rule as app-main.js autoEnc) and every codec is measured
@@ -11,7 +11,7 @@
 import sys, json, subprocess, os, tempfile, re
 import numpy as np, soundfile as sf, pyloudnorm as pyln
 from scipy import signal
-FS = 44100
+FS = int(os.environ.get('FAM_FS', '44100'))   # review 9 R9-05: native rate of the pro set (48 / 96 kHz); 44100 for the 64-song set
 def tp_db(x, up=8, thr=0.71):
     m = 0.0
     for c in range(x.shape[1]):
@@ -59,9 +59,9 @@ def stereo(x):
     mono = np.stack([M, M], axis=1)
     return corr, sm, sml, mono
 def trans(x):  # transient crest: P95 over active frames of (5 ms peak dB - 300 ms RMS dB)
-    m = np.max(np.abs(x), axis=1); h = 220; nb = len(m) // h
+    m = np.max(np.abs(x), axis=1); h = round(220 * FS / 44100); nb = len(m) // h
     pk = m[:nb * h].reshape(nb, h).max(axis=1)
-    e = (x ** 2).mean(axis=1); ce = np.concatenate([[0], np.cumsum(e)]); w = 13230
+    e = (x ** 2).mean(axis=1); ce = np.concatenate([[0], np.cumsum(e)]); w = round(13230 * FS / 44100)
     idx = (np.arange(nb) * h + h // 2); a = np.clip(idx - w // 2, 0, len(e) - w); rms = np.sqrt((ce[a + w] - ce[a]) / w)
     act = rms > 10 ** (-50 / 20)
     c = 20 * np.log10((pk[act] + 1e-9) / (rms[act] + 1e-9))
@@ -98,7 +98,7 @@ def codec_tp(wav, tmp, which=None):
         if k not in which: continue
         subprocess.run(cmd, capture_output=True)
         dec = tmp + '_' + k + '.wav'
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f, '-c:a', 'pcm_f32le', '-ar', '44100' if k != 'opus128' else '48000', dec], capture_output=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f, '-c:a', 'pcm_f32le', '-ar', str(FS) if k != 'opus128' else '48000', dec], capture_output=True)
         try:
             d, r = sf.read(dec, dtype='float32', always_2d=True)
             if r != FS: # opus at 48k: measure at its own rate

@@ -5,7 +5,7 @@ here with a command-line tool. Rule-based DSP (an expert system, no machine lear
 EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
 true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
 
-Version 2026.12.5-2 · engine sha256 `26410e428ae6` (the hash the website prints in its
+Version 2026.12.6 · engine sha256 `f58bbbcc6df7` (the hash the website prints in its
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
 
 ## The website
@@ -81,9 +81,18 @@ node tests/quality/pro_probes.mjs out/probes && .venv/bin/python tests/quality/p
 ```
 
 The full 64-song gate of the website (real songs from the Free Music Archive; results in the
-[specification](https://www.freeaimastering.com/how-ai-mastering-works#spec)) uses the same meters; its song audio is
-not redistributed here. Last gate on this engine: -14 LUFS 55/64, genre default 56/64,
+[specification](https://www.freeaimastering.com/how-ai-mastering-works#spec)) is in `quality/real/` – the song list with
+licences, a script that fetches the songs from the FMA dataset (the audio is not redistributed here), the gate scripts and the
+summary of our latest run: see `quality/real/README.md` ("Reproduce our numbers"). Last gate on this engine: -14 LUFS 55/64, genre default 56/64,
 -11 46/64, -9 41/64 within 0.5 LU; 0 true-peak overs (16x).
+
+## Documentation
+
+- `docs/SIGNAL_FLOW.md` – every stage in order, with each threshold and limit and the name of the constant that holds it
+- `docs/RECALL.md` – the `fam1.` recall string and how to reproduce a master exactly (also with an older engine version)
+- `docs/LIMITS.md` – what the engine does not do well, with the numbers of the latest gate; Dolby Atmos and DDP are out of scope
+
+`python3 tools/check_docs.py` checks that every constant the docs name exists in `dsp/`.
 
 ## What is where
 

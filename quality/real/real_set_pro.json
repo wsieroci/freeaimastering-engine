@@ -1,0 +1,623 @@
+[
+ {
+  "id": 9001,
+  "title": "Lead Me (mix A)",
+  "artist": "The DoneFors",
+  "cat": "pop",
+  "genre": "pop",
+  "sr": 96000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"A\", student).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/LeadMe_mixes/LeadMe_A.wav"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/LeadMe_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -18.8,
+   "TP": -0.5,
+   "PLR": 18.3,
+   "LRA": 8.1,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9002,
+  "title": "Pouring Room (mix Q)",
+  "artist": "The DoneFors",
+  "cat": "rock",
+  "genre": "indie rock",
+  "sr": 96000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"Q\", student).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/PouringRoom_mixes/PouringRoom_Q.wav"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/PouringRoom_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -17.5,
+   "TP": -0.5,
+   "PLR": 17.0,
+   "LRA": 6.3,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9004,
+  "title": "Not Alone (mix A)",
+  "artist": "Fredy V",
+  "cat": "pop",
+  "genre": "pop",
+  "sr": 96000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"A\", student).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/NotAlone_mixes/NotAlone_A.wav"
+   ],
+   "ss": 60,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/NotAlone_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -22.1,
+   "TP": -5.3,
+   "PLR": 16.8,
+   "LRA": 5.6,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9007,
+  "title": "Bach, Violin Sonata No. 1, Adagio (raw AT2020 pair)",
+  "artist": "QMUL recording",
+  "cat": "classical",
+  "genre": "classical (solo violin)",
+  "sr": 96000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw recording",
+  "made": "Own stereo pair: the two raw mono tracks of one Audio-Technica AT2020 pair (L1 + R1) joined left/right, nothing else done (QMUL Open Multitrack Testbed recording).",
+  "src": {
+   "kind": "lr",
+   "urls": [
+    "https://archive.org/download/Bach1stViolinSonata_112014/Raw%20Tracks/Bach1stViolinSonata-1stMovement-Audio-technica2020L1.aiff",
+    "https://archive.org/download/Bach1stViolinSonata_112014/Raw%20Tracks/Bach1stViolinSonata-1stMovement-Audio-technica2020R1.aiff"
+   ],
+   "ss": 20,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/Bach1stViolinSonata_112014",
+  "lic": "CC0 1.0",
+  "lic_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -31.3,
+   "TP": -13.2,
+   "PLR": 18.1,
+   "LRA": 9.7,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9008,
+  "title": "Goldberg Variations, Var. 5 (Open Goldberg)",
+  "artist": "Kimiko Ishizaka",
+  "cat": "classical",
+  "genre": "classical (solo piano)",
+  "sr": 96000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "unlimited release",
+  "made": "Released 24/96 file (Open Goldberg Variations, CC0); classical master with no loudness limiting (PLR 15.8 dB).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2006%20Variatio%205%20a%201%20ovvero%202%20Clav..flac"
+   ],
+   "ss": 0,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/OpenGoldbergVariations",
+  "lic": "CC0 1.0",
+  "lic_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -18.0,
+   "TP": -2.2,
+   "PLR": 15.8,
+   "LRA": 4.8,
+   "sec": 94.2
+  }
+ },
+ {
+  "id": 9010,
+  "title": "Sprite Fright / Cosmos Laundromat score (music stem)",
+  "artist": "Blender Foundation (CineAudioDB film_02)",
+  "cat": "classical",
+  "genre": "film score",
+  "sr": 48000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw mix",
+  "made": "Music stem of a Blender open movie (Sprite Fright or Cosmos Laundromat – the dataset does not say which), CineAudioDB film_02: the score bus before the film mix, gain-normalised by the dataset (one gain, no limiter).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://huggingface.co/datasets/disco-eth/cineaudiodb/resolve/main/data/film_02/music.flac"
+   ],
+   "ss": 395,
+   "dur": 150
+  },
+  "page": "https://huggingface.co/datasets/disco-eth/cineaudiodb",
+  "lic": "CC BY 4.0",
+  "lic_url": "https://creativecommons.org/licenses/by/4.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -22.3,
+   "TP": -10.4,
+   "PLR": 11.9,
+   "LRA": 10.8,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9012,
+  "title": "J'ai achete-r un Agno Gastrik (Part I)",
+  "artist": "Plagiat",
+  "cat": "hiphop",
+  "genre": "hip hop",
+  "sr": 48000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "unlimited release",
+  "made": "Final bounce from the artists' published Ardour multitrack + mastering session (PLR 14.6 dB, peak −1.5 dBTP – not loudness-limited).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/Plagiat_J-ai-achete-r-un-Agno-Gastrik-chez-Wish-n-Lidl_Multitrack-and-mastering-session/2021-04-05_Plagiat_J-ai-achet-r-un-Agno-Gastrik-chez-Wish-n-Lidl_PartI.flac"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/Plagiat_J-ai-achete-r-un-Agno-Gastrik-chez-Wish-n-Lidl_Multitrack-and-mastering-session",
+  "lic": "CC BY-SA 4.0",
+  "lic_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -16.1,
+   "TP": -1.5,
+   "PLR": 14.6,
+   "LRA": 10.2,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9019,
+  "title": "Boogaloo With Stu",
+  "artist": "Ken Restivo",
+  "cat": "jazz",
+  "genre": "jazz-funk",
+  "sr": 44100,
+  "bits": 24,
+  "split": "dev",
+  "kind": "unlimited release",
+  "made": "Released file by the artist (24/44.1, CC BY-SA 3.0 US), PLR 16.5 dB.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/KenRestivoInternetArchivePart1/boogaloo-with-stu-0.2.2.flac"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/KenRestivoInternetArchivePart1",
+  "lic": "CC BY-SA 3.0 US",
+  "lic_url": "https://creativecommons.org/licenses/by-sa/3.0/us/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -17.4,
+   "TP": -0.9,
+   "PLR": 16.5,
+   "LRA": 1.7,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9023,
+  "title": "Student production score, final cue (music stem)",
+  "artist": "CineAudioDB film_01 (student production)",
+  "cat": "classical",
+  "genre": "film score",
+  "sr": 48000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw mix",
+  "made": "Music stem of a student film (CineAudioDB film_01, downmix 5.1 → stereo by the dataset), final cue.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://huggingface.co/datasets/disco-eth/cineaudiodb/resolve/main/data/film_01/music.flac"
+   ],
+   "ss": 4525,
+   "dur": 150
+  },
+  "page": "https://huggingface.co/datasets/disco-eth/cineaudiodb",
+  "lic": "CC BY-SA 4.0",
+  "lic_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -18.6,
+   "TP": -3.3,
+   "PLR": 15.3,
+   "LRA": 3.1,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9025,
+  "title": "Pouring Room (mix RK)",
+  "artist": "The DoneFors",
+  "cat": "rock",
+  "genre": "indie rock",
+  "sr": 96000,
+  "bits": 24,
+  "split": "dev",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"RK\" = Richard King, professional engineer); same song as 9002, a different mixer.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/PouringRoom_mixes/PouringRoom_RK.wav"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/PouringRoom_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -15.9,
+   "TP": 0.0,
+   "PLR": 15.9,
+   "LRA": 8.4,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9003,
+  "title": "Under A Covered Sky (mix I)",
+  "artist": "The DoneFors",
+  "cat": "rock",
+  "genre": "indie rock",
+  "sr": 96000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"I\", student).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/UnderACoveredSky_mixes/UnderACoveredSky_I.wav"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/UnderACoveredSky_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -18.7,
+   "TP": 0.0,
+   "PLR": 18.7,
+   "LRA": 8.0,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9005,
+  "title": "In The Meantime (mix A)",
+  "artist": "Fredy V",
+  "cat": "pop",
+  "genre": "pop",
+  "sr": 96000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"A\", student).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/InTheMeantime_mixes/InTheMeantime_A.wav"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/InTheMeantime_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -21.9,
+   "TP": -3.9,
+   "PLR": 18.0,
+   "LRA": 6.0,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9006,
+  "title": "Red To Blue (mix A)",
+  "artist": "Broken Crank",
+  "cat": "rock",
+  "genre": "indie rock",
+  "sr": 96000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw mix",
+  "made": "Open Multitrack Testbed mix (De Man et al.), McGill Graduate Program in Sound Recording; the mixer's own stereo bounce, no mastering (mix \"A\", student).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/RedToBlue_mixes/RedToBlue_A.wav"
+   ],
+   "ss": 60,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/RedToBlue_mixes",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -17.1,
+   "TP": 0.0,
+   "PLR": 17.1,
+   "LRA": 3.7,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9009,
+  "title": "Run",
+  "artist": "Kai Engel",
+  "cat": "edm",
+  "genre": "ambient / cinematic",
+  "sr": 96000,
+  "bits": 24,
+  "split": "test",
+  "kind": "released, light limiting",
+  "made": "Released 24/96 file (CC BY 3.0), −13.3 LUFS, PLR 13.2 dB, peaks at −0.1 dBTP: lightly limited – kept for the 8th genre and as a \"near-finished\" case; NOT a raw mix.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/KaiEngelTheRun/Kai%20Engel%20-%20The%20Run%20-%2002%20Run.flac"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/KaiEngelTheRun",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -13.3,
+   "TP": -0.1,
+   "PLR": 13.2,
+   "LRA": 12.5,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9011,
+  "title": "Glass Half score (music stem)",
+  "artist": "Blender Foundation (CineAudioDB film_04)",
+  "cat": "edm",
+  "genre": "film score",
+  "sr": 48000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw mix",
+  "made": "Music stem of the Blender open movie Glass Half (CineAudioDB film_04), same treatment as 9010.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://huggingface.co/datasets/disco-eth/cineaudiodb/resolve/main/data/film_04/music.flac"
+   ],
+   "ss": 10,
+   "dur": 150
+  },
+  "page": "https://huggingface.co/datasets/disco-eth/cineaudiodb",
+  "lic": "CC BY 3.0",
+  "lic_url": "https://creativecommons.org/licenses/by/3.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -22.5,
+   "TP": -7.2,
+   "PLR": 15.3,
+   "LRA": 19.4,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9016,
+  "title": "Albumleaf in E major",
+  "artist": "Musopen (Chopin)",
+  "cat": "classical",
+  "genre": "classical (solo piano)",
+  "sr": 48000,
+  "bits": 24,
+  "split": "test",
+  "kind": "unlimited release",
+  "made": "Released Musopen file (CC0); no loudness limiting (PLR 19.7 dB).",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/musopen-chopin-complete-works-flac/Albumleaf%20in%20E%20major.flac"
+   ],
+   "ss": 0,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/musopen-chopin-complete-works-flac",
+  "lic": "CC0 1.0",
+  "lic_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -22.7,
+   "TP": -3.0,
+   "PLR": 19.7,
+   "LRA": 11.8,
+   "sec": 94.7
+  }
+ },
+ {
+  "id": 9018,
+  "title": "resurrection field",
+  "artist": "Cayenneta",
+  "cat": "edm",
+  "genre": "electronic",
+  "sr": 48000,
+  "bits": 24,
+  "split": "test",
+  "kind": "unlimited release",
+  "made": "Released file by the artist (24/48, CC BY-SA 4.0), PLR 15.6 dB; peaks touch 0 dBFS.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/resurrection-field-cayenneta/resurrection%20field.flac"
+   ],
+   "ss": 30,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/resurrection-field-cayenneta",
+  "lic": "CC BY-SA 4.0",
+  "lic_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -15.5,
+   "TP": 0.1,
+   "PLR": 15.6,
+   "LRA": 7.5,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9022,
+  "title": "Gabriel's Oboe (raw PCM-D1, front left)",
+  "artist": "Avon Chang",
+  "cat": "classical",
+  "genre": "classical (solo piano)",
+  "sr": 96000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw recording",
+  "made": "Stereo file straight from a Sony PCM-D1 recorder (one mic position), no processing. The recording is CC0 by its uploader; the composition (Morricone) is not – fine for private measurement, never published.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/PCMD1_piano_1119015_Gabriels_Oboe_front_left_120127_9624/12012703_front_left_gabriel.WAV"
+   ],
+   "ss": 0,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/PCMD1_piano_1119015_Gabriels_Oboe_front_left_120127_9624",
+  "lic": "CC0 1.0",
+  "lic_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -21.3,
+   "TP": -3.7,
+   "PLR": 17.6,
+   "LRA": 11.7,
+   "sec": 64.4
+  }
+ },
+ {
+  "id": 9024,
+  "title": "Student production score (music stem)",
+  "artist": "CineAudioDB film_09 (student production)",
+  "cat": "classical",
+  "genre": "film score",
+  "sr": 48000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw mix",
+  "made": "Music stem of a student film (CineAudioDB film_09); quiet score (−34.7 LUFS) – tests a very low input.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://huggingface.co/datasets/disco-eth/cineaudiodb/resolve/main/data/film_09/music.flac"
+   ],
+   "ss": 175,
+   "dur": 150
+  },
+  "page": "https://huggingface.co/datasets/disco-eth/cineaudiodb",
+  "lic": "CC BY-SA 4.0",
+  "lic_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -34.7,
+   "TP": -15.7,
+   "PLR": 19.0,
+   "LRA": 5.9,
+   "sec": 150.0
+  }
+ },
+ {
+  "id": 9026,
+  "title": "Beethoven, String Trio Op. 3, Allegro con brio (mix of the raw pair)",
+  "artist": "QMUL recording",
+  "cat": "classical",
+  "genre": "classical (string trio)",
+  "sr": 96000,
+  "bits": 24,
+  "split": "test",
+  "kind": "raw mix",
+  "made": "The project's own stereo mix of the raw takes (Mixes/… .wav, QMUL Open Multitrack Testbed); no limiter on the sum by measurement.",
+  "src": {
+   "kind": "file",
+   "urls": [
+    "https://archive.org/download/Beethovens1stStringTrioInEFlatOpus81stMovementAllegroConBrio/Mixes/L.vanBeethovenStringTrioOp.3EFlatMajorAllegroConBrio.wav"
+   ],
+   "ss": 60,
+   "dur": 150
+  },
+  "page": "https://archive.org/details/Beethovens1stStringTrioInEFlatOpus81stMovementAllegroConBrio",
+  "lic": "CC0 1.0",
+  "lic_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "checked": "2026-12-06",
+  "measured": {
+   "I": -25.8,
+   "TP": -8.1,
+   "PLR": 17.7,
+   "LRA": 13.3,
+   "sec": 150.0
+  }
+ }
+]

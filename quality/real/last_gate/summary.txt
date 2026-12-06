@@ -1,0 +1,119 @@
+| | Any genre -14 | Genre default | Genre -11 | Loud -9 |
+|---|---|---|---|---|
+| On target +-0.5 LU (pyloudnorm) | 55/64 | 56/64 | 46/64 | 41/64 |
+| ...beat songs (engine) | 32/36 | 32/36 | 32/36 | 31/36 |
+| Median miss, LU | -0.02 | -0.02 | -0.04 | -0.36 |
+| Engine vs pyloudnorm max, LU | 0.0 | 0.0 | 0.0 | 0.0 |
+| pyloudnorm vs ffmpeg max, LU | 0.08 | 0.08 | 0.09 | 0.08 |
+| TP16 - ceiling max / median, dB | -0.08 / -0.19 | -0.03 / -0.18 | -0.03 / -0.17 | -0.05 / -0.16 |
+| Overs of the ceiling (16x / engine) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| PLR in -> out (median) | 16.86 -> 12.84 | 16.86 -> 11.65 | 16.86 -> 9.89 | 16.86 -> 8.21 |
+| LRA out (median) | 6.1 | 5.85 | 4.6 | 3.15 |
+| t95 change median / worst, dB | 0.05 / -1.66 | -0.05 / -2.67 | -0.11 / -2.67 | -0.57 / -4.24 |
+| Residual (pro_measure) loud median / worst, dB | -24.37 / -12.88 | -22.36 / -11.77 | -21.34 / -11.77 | -17.64 / -10.72 |
+| 10 ms proxy loud median / worst, dB | -40.5 / -22.6 | -37.95 / -19.1 | -34.65 / -19.1 | -32.0 / -17.8 |
+| Stage sum (glue+fast+clip+lim) median / max | 7.86 / 17.14 | 11.52 / 27.54 | 13.29 / 27.54 | 18.49 / 37.78 |
+| Glue max / over nominal+3 dB | 4.88 / 0 | 4.88 / 0 | 4.88 / 0 | 6.13 / 0 |
+| PLR>=20 or LRA>=12: fast on / sum>12 | 0 / 4 of 20 | 6 / 11 of 20 | 8 / 14 of 20 | 5 / 17 of 20 |
+| Limiter active (median share) | 0.54 | 0.79 | 0.92 | 0.96 |
+| Stopped at the cap | 11 | 12 | 26 | 42 |
+| EQ 9 kHz < -1.5 / mean 8-10 kHz < -1.5 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 6-16 kHz vs 0.5-2 kHz >= -1.5 / < -3 dB | 56 / 1 | 56 / 3 | 55 / 3 | 55 / 5 |
+| Beat songs |80 Hz| > 3 dB | 5 | 3 | 3 | 4 |
+| Side/mid change > 1.5 dB (no mono bass) | 1/47 (max 1.1) | 1/45 (max 1.2) | 1/45 (max 1.2) | 0/0 (max None) |
+| Clean-up high-pass on | 51 | 52 | 54 | 54 |
+| After aac256: median / max dBTP; > -1 / > 0 | -1.07 / -0.49; 14 / 0 | -1.02 / -0.24; 32 / 0 | -0.96 / -0.24; 40 / 0 | -0.93 / -0.03; 42 / 0 |
+| After mp3_320: median / max dBTP; > -1 / > 0 | -1.11 / -0.63; 16 / 0 | -1.1 / -0.03; 24 / 0 | -1.04 / -0.03; 27 / 0 | -0.98 / 0.05; 32 / 2 |
+| After ogg_q9: median / max dBTP; > -1 / > 0 | -1.05 / -0.92; 12 / 0 | -1.03 / -0.81; 22 / 0 | -0.99 / -0.81; 33 / 0 | -0.95 / -0.71; 45 / 0 |
+| After opus128: median / max dBTP; > -1 / > 0 | -0.62 / 0.56; 59 / 5 | -0.41 / 2.57; 58 / 12 | -0.26 / 2.57; 64 / 18 | -0.13 / 1.72; 64 / 28 |
+| Auto control: lowered / AAC max / MP3 max / hits after | - | - | 5 / -0.51 / -0.53 / 44 | 7 / -0.51 / -0.5 / 39 |
+| Real pumping 2.5-7 kHz median / max; >3 / >6 | 1.5 / 9.14; 6 / 1 | - | 2.53 / 9.48; 11 / 5 | 5.74 / 16; 29 / 16 |
+| Render time, ms per song-minute (median) | 2185.37 | 2159.68 | 2480.57 | 2743.78 |
+sp14 {"n": 64, "dL_maxabs": 4.07, "stages_on": 3, "lim_max": 5.72, "eq_max": 3.39, "null_worst": -8.9, "null_med": -67.2, "atTarget": 57, "fails": [33469, 116096, 120044, 141444, 152648, 154303]}
+spdef {"n": 64, "dL_maxabs": 2, "stages_on": 0, "lim_max": 5.1, "eq_max": 1.03, "null_worst": -19.9, "null_med": -67.8, "atTarget": 57, "fails": [33469, 95663, 123997, 141444]}
+tr14 {"n": 64, "hits": 54, "maxband_max": 3.45, "maxband_gt03": 40, "null_lowplr_n": 0, "null_lowplr_worst": null, "other_stages": 0, "overs_engine": 0}
+tr11 {"n": 64, "hits": 29, "maxband_max": 3.76, "maxband_gt03": 62, "null_lowplr_n": 0, "null_lowplr_worst": null, "other_stages": 0, "overs_engine": 0}
+synthetic pump (pad p-p dB): {'in': 0.52, 'inLufs': -14.62, 'edm14': 0.58, 'edm14q': 2.43, 'any14': 0.58, 'any14q': 3.16, 'edm11': 4.51, 'loud9': 10.29}
+hp/EQ stage on 8 loud tracks: {"n": 16, "tp_rise_max": 0.12, "tp_rise_med": -0.11, "null_empty_eq_worst": -23.8, "null_n": 14}
+loud inputs at Any genre -11 (id: mastered, glue, limiter, clipper, out LUFS, residual dB): {"8630": [true, 0, 0, 0, -11, -29], "3979": [true, 0, 0, 0, -11, -31.2], "9321": [true, 0, 0, 0, -11, -27.3], "7484": [true, 0, 0.88, 0, -11.01, -38.4], "8633": [true, 0, 0, 0, -11, -31.3], "8637": [true, 0, 0, 0, -11, -27], "9428": [true, 0, 2.65, 0, -11.03, -10.7], "12270": [true, 0, 0, 0, -11, -25.5], "110782": [true, 0, 5.72, 0, -11.76, -7.6], "song230": [true, 0, 1.31, 0, -11.03, -26.6]}
+
+GATES
+  [PASS] ALL    any14: 0 true-peak overs (engine meter): 0
+  [PASS] ALL    any14: 0 true-peak overs (16x, independent): 0
+  [PASS] ALL    any14: engine LUFS = pyloudnorm within 0.05 LU: 0.0
+  [PASS] ALL    gdef: 0 true-peak overs (engine meter): 0
+  [PASS] ALL    gdef: 0 true-peak overs (16x, independent): 0
+  [PASS] ALL    gdef: engine LUFS = pyloudnorm within 0.05 LU: 0.0
+  [PASS] ALL    g11: 0 true-peak overs (engine meter): 0
+  [PASS] ALL    g11: 0 true-peak overs (16x, independent): 0
+  [PASS] ALL    g11: engine LUFS = pyloudnorm within 0.05 LU: 0.0
+  [PASS] ALL    g9: 0 true-peak overs (engine meter): 0
+  [PASS] ALL    g9: 0 true-peak overs (16x, independent): 0
+  [PASS] ALL    g9: engine LUFS = pyloudnorm within 0.05 LU: 0.0
+  [PASS] R5-10  loud inputs: 0 true-peak overs (engine meter, -1 dBTP): 0
+  [PASS] R5-10  table 2.6 files: no glue compression (3): 3
+  [FAIL] R5-10  table 2.6 files: limiter <= 1.5 dB and residual <= -20 dB (3): 2
+  [PASS] PRO-01 g11: master TP16 <= -1.0 dBTP on 100 %: -1.03
+  [PASS] PRO-01 g11: after AAC 256 (auto control) <= -0.5 dBTP on 100 %: -0.51
+  [PASS] PRO-01 g11: after MP3 320 (auto control) <= -0.5 dBTP on 100 %: -0.53
+  [PASS] PRO-01 g11: hits +-0.5 LU >= 39/64: 46
+  [PASS] PRO-01 g9: master TP16 <= -1.0 dBTP on 100 %: -1.05
+  [PASS] PRO-01 g9: after AAC 256 (auto control) <= -0.5 dBTP on 100 %: -0.51
+  [PASS] PRO-01 g9: after MP3 320 (auto control) <= -0.5 dBTP on 100 %: -0.5
+  [PASS] PRO-01 g9: hits +-0.5 LU >= 28/64: 41
+  [FAIL] PRO-02 synthetic pad modulation -14 EDM (edm14q) <= 2.0 dB: 2.43
+  [FAIL] PRO-02 synthetic pad modulation -11 EDM <= 4.0 dB: 4.51
+  [FAIL] PRO-02 synthetic pad modulation -9 Loud <= 7.0 dB: 10.29
+  [PASS] PRO-02 real pumping -11 median <= 3.0 dB: 2.53
+  [FAIL] PRO-02 real pumping -11 max <= 9 dB: 9.48
+  [PASS] PRO-03 any14: glue max <= nominal + 3 dB: 0
+  [PASS] PRO-03 gdef: glue max <= nominal + 3 dB: 0
+  [PASS] PRO-03 g11: glue max <= nominal + 3 dB: 0
+  [PASS] PRO-03 g9: glue max <= nominal + 3 dB: 0
+  [PASS] PRO-03 any14 PLR>=20 or LRA>=12: fast compressor 0: 0/20
+  [FAIL] PRO-03 any14 PLR>=20 or LRA>=12: stage sum <= 12 dB: 4/20
+  [PASS] PRO-03 any14 hits >= 55/64: 55
+  [FAIL] PRO-04 sp14: |dLUFS| <= 0.1: 4.07
+  [FAIL] PRO-04 sp14: glue/fast/clip/leveller = 0: 3
+  [FAIL] PRO-04 sp14: limiter <= 0.5 dB: 5.72
+  [FAIL] PRO-04 sp14: every EQ move <= 0.5 dB: 3.39
+  [FAIL] PRO-04 sp14: null 2nd vs 1st <= -35 dB: -8.9
+  [FAIL] PRO-04 spdef: |dLUFS| <= 0.1: 2
+  [PASS] PRO-04 spdef: glue/fast/clip/leveller = 0: 0
+  [FAIL] PRO-04 spdef: limiter <= 0.5 dB: 5.1
+  [FAIL] PRO-04 spdef: every EQ move <= 0.5 dB: 1.03
+  [FAIL] PRO-04 spdef: null 2nd vs 1st <= -35 dB: -19.9
+  [PASS] PRO-05 8 loud tracks: true-peak rise of the EQ stage <= 0.2 dB: 0.12
+  [FAIL] PRO-05 already-mastered path, empty EQ: null <= -60 dB: -23.8
+  [PASS] PRO-06 any14: EQ 8-10 kHz < -1.5 dB on <= 3/64: 0
+  [FAIL] PRO-06 any14: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %: 56/64
+  [PASS] PRO-06 gdef: EQ 8-10 kHz < -1.5 dB on <= 3/64: 0
+  [FAIL] PRO-06 gdef: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %: 56/64
+  [PASS] PRO-06 g11: EQ 8-10 kHz < -1.5 dB on <= 3/64: 0
+  [FAIL] PRO-06 g11: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %: 55/64
+  [PASS] PRO-06 g9: EQ 8-10 kHz < -1.5 dB on <= 3/64: 0
+  [FAIL] PRO-06 g9: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %: 55/64
+  [PASS] PRO-15 any14: |side/mid change| <= 1.5 dB on >= 95 %: 1/47 over (max 1.1)
+  [FAIL] PRO-15 any14: mono-sum loss not worse than input + 0.3 dB: 3
+  [PASS] PRO-15 gdef: |side/mid change| <= 1.5 dB on >= 95 %: 1/45 over (max 1.2)
+  [FAIL] PRO-15 gdef: mono-sum loss not worse than input + 0.3 dB: 3
+  [PASS] PRO-15 g11: |side/mid change| <= 1.5 dB on >= 95 %: 1/45 over (max 1.2)
+  [FAIL] PRO-15 g11: mono-sum loss not worse than input + 0.3 dB: 3
+  [FAIL] PRO-07 tr14: PLR<=13 null vs input x gain <= -90 dB: None
+  [FAIL] PRO-07 tr14: every 1/3-octave band change <= 0.3 dB on all 64: 40 (max 3.45)
+  [PASS] PRO-07 tr11: no stage but clipper + limiter: 0
+  [PASS] REG    any14: hits not lower than base (55): 55
+  [PASS] REG    any14: beat |80 Hz| > 3 dB count not higher than base (5): 5
+  [PASS] REG    any14: 10 ms proxy median not worse than base + 0.5 (-40.5): -40.5
+  [PASS] REG    gdef: hits not lower than base (56): 56
+  [PASS] REG    gdef: beat |80 Hz| > 3 dB count not higher than base (3): 3
+  [PASS] REG    gdef: 10 ms proxy median not worse than base + 0.5 (-37.95): -37.95
+  [PASS] REG    g11: hits not lower than base (46): 46
+  [PASS] REG    g11: beat |80 Hz| > 3 dB count not higher than base (3): 3
+  [PASS] REG    g11: 10 ms proxy median not worse than base + 0.5 (-34.65): -34.65
+  [PASS] REG    g9: hits not lower than base (41): 41
+  [PASS] REG    g9: beat |80 Hz| > 3 dB count not higher than base (4): 4
+  [PASS] REG    g9: 10 ms proxy median not worse than base + 0.5 (-32.0): -32.0
+  [PASS] PRO-03 any14 nlLoud per track not worse than base by > 0.5 dB: 0
+
+25 counted gate(s) failed

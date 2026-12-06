@@ -36,8 +36,10 @@ export async function pumpProbe(ENG = path.join(HERE, '../../dsp')) {
   // '...q' rows feed the same signal 6 dB quieter (the dynamics then really run) – the -14 gate uses edm14q
   const quiet = src.map(c => c.map(v => v * 0.5));
   out.inLufs = +analyse(src, FS).lufs.toFixed(2);
-  for (const [style, genre, target, key, x] of [['balanced', 'edm', 'streaming', 'edm14', src], ['balanced', 'edm', 'streaming', 'edm14q', quiet], ['balanced', 'auto', 'streaming', 'any14', src], ['balanced', 'auto', 'streaming', 'any14q', quiet], ['balanced', 'edm', 'competitive', 'edm11', src], ['loud', 'edm', 'loud', 'loud9', src]]) {
-    const r = master(x.map(c => c.slice()), FS, resolveSettings(style, genre, { target }), null), st = r.stats;
+  for (const [style, genre, target, key, x, extra] of [['balanced', 'edm', 'streaming', 'edm14', src], ['balanced', 'edm', 'streaming', 'edm14q', quiet], ['balanced', 'auto', 'streaming', 'any14', src], ['balanced', 'auto', 'streaming', 'any14q', quiet], ['balanced', 'edm', 'competitive', 'edm11', src], ['loud', 'edm', 'loud', 'loud9', src],
+    // review 9 (R9-10): env PUMP_CLEAN=1 adds the opt-in limiter "Clean" rows
+    ...(process.env.PUMP_CLEAN ? [['balanced', 'edm', 'competitive', 'edm11c', src, { limiter: 'clean' }], ['loud', 'edm', 'loud', 'loud9c', src, { limiter: 'clean' }]] : [])]) {
+    const r = master(x.map(c => c.slice()), FS, resolveSettings(style, genre, { target, ...(extra || {}) }), null), st = r.stats;
     out[key] = padModulation(r.channels, F);
     out.stages[key] = { out: +r.after.lufs.toFixed(2), tp: +st.tpOut.toFixed(2), lim: +st.limMaxGr.toFixed(1), fast: st.comp?.fast ? +st.comp.fast.maxGr.toFixed(1) : 0, glue: st.comp && !st.comp.skipped ? +(st.comp.maxGr || 0).toFixed(1) : 0, clip: st.clip ? +st.clip.maxRed.toFixed(1) : 0, low: st.low ? +st.low.maxGr.toFixed(1) : 0 };
   }

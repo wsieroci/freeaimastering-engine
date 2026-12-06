@@ -1,0 +1,1047 @@
+{
+ "n_eng": 512,
+ "n_ana": 256,
+ "keys": {
+  "any14": {
+   "n": 64,
+   "n_meas": 64,
+   "hits": 55,
+   "hits_engine": 55,
+   "hits_beat": 32,
+   "n_beat": 36,
+   "med_miss": -0.02,
+   "capped": 11,
+   "overs_engine": 0,
+   "glue_over_range": 0,
+   "glue_max": 4.88,
+   "sum_med": 7.86,
+   "sum_max": 17.14,
+   "limfrac_med": 0.54,
+   "eq9k_lt15": 0,
+   "eq8to10_lt15": 0,
+   "hi_vs_mid_ge_m15": 56,
+   "hi_vs_mid_lt_m3": 1,
+   "hi_vs_mid_worst": -3.15,
+   "c80_beat_abs3": 5,
+   "proxy10_med": -40.5,
+   "proxy10_worst": -22.6,
+   "dyn_n": 20,
+   "dyn_fast": 0,
+   "dyn_sum_gt12": 4,
+   "hp_on": 51,
+   "ms_per_min_med": 2185.37,
+   "pyln_vs_engine_max": 0.0,
+   "pyln_vs_ffmpeg_max": 0.08,
+   "tp16_minus_ceiling_max": -0.08,
+   "tp16_minus_ceiling_med": -0.19,
+   "overs16": 0,
+   "tp16_max": -1.08,
+   "plr_in_med": 16.86,
+   "plr_out_med": 12.84,
+   "lra_out_med": 6.1,
+   "t95_change_med": 0.05,
+   "t95_change_worst": -1.66,
+   "nlLoud_med": -24.37,
+   "nlLoud_worst": -12.88,
+   "sm_change_gt15": 1,
+   "sm_n": 47,
+   "sm_change_max": 1.1,
+   "mono_loss_out_med": -0.39,
+   "mono_worse03": 3,
+   "codec_aac256": {
+    "med": -1.07,
+    "max": -0.49,
+    "gt_m1": 14,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.1
+   },
+   "codec_mp3_320": {
+    "med": -1.11,
+    "max": -0.63,
+    "gt_m1": 16,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.07
+   },
+   "codec_ogg_q9": {
+    "med": -1.05,
+    "max": -0.92,
+    "gt_m1": 12,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.13
+   },
+   "codec_opus128": {
+    "med": -0.62,
+    "max": 0.56,
+    "gt_m1": 59,
+    "gt_0": 5,
+    "n": 64,
+    "growth_med": 0.55
+   },
+   "pump_real": {
+    "n": 33,
+    "med": 1.5,
+    "max": 9.14,
+    "gt3": 6,
+    "gt6": 1
+   }
+  },
+  "gdef": {
+   "n": 64,
+   "n_meas": 64,
+   "hits": 56,
+   "hits_engine": 56,
+   "hits_beat": 32,
+   "n_beat": 36,
+   "med_miss": -0.02,
+   "capped": 12,
+   "overs_engine": 0,
+   "glue_over_range": 0,
+   "glue_max": 4.88,
+   "sum_med": 11.52,
+   "sum_max": 27.54,
+   "limfrac_med": 0.79,
+   "eq9k_lt15": 0,
+   "eq8to10_lt15": 0,
+   "hi_vs_mid_ge_m15": 56,
+   "hi_vs_mid_lt_m3": 3,
+   "hi_vs_mid_worst": -4.04,
+   "c80_beat_abs3": 3,
+   "proxy10_med": -37.95,
+   "proxy10_worst": -19.1,
+   "dyn_n": 20,
+   "dyn_fast": 6,
+   "dyn_sum_gt12": 11,
+   "hp_on": 52,
+   "ms_per_min_med": 2159.68,
+   "pyln_vs_engine_max": 0.0,
+   "pyln_vs_ffmpeg_max": 0.08,
+   "tp16_minus_ceiling_max": -0.03,
+   "tp16_minus_ceiling_med": -0.18,
+   "overs16": 0,
+   "tp16_max": -1.03,
+   "plr_in_med": 16.86,
+   "plr_out_med": 11.65,
+   "lra_out_med": 5.85,
+   "t95_change_med": -0.05,
+   "t95_change_worst": -2.67,
+   "nlLoud_med": -22.36,
+   "nlLoud_worst": -11.77,
+   "sm_change_gt15": 1,
+   "sm_n": 45,
+   "sm_change_max": 1.2,
+   "mono_loss_out_med": -0.41,
+   "mono_worse03": 3,
+   "codec_aac256": {
+    "med": -1.02,
+    "max": -0.24,
+    "gt_m1": 32,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.14
+   },
+   "codec_mp3_320": {
+    "med": -1.1,
+    "max": -0.03,
+    "gt_m1": 24,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.08
+   },
+   "codec_ogg_q9": {
+    "med": -1.03,
+    "max": -0.81,
+    "gt_m1": 22,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.15
+   },
+   "codec_opus128": {
+    "med": -0.41,
+    "max": 2.57,
+    "gt_m1": 58,
+    "gt_0": 12,
+    "n": 64,
+    "growth_med": 0.76
+   }
+  },
+  "g11": {
+   "n": 64,
+   "n_meas": 64,
+   "hits": 46,
+   "hits_engine": 46,
+   "hits_beat": 32,
+   "n_beat": 36,
+   "med_miss": -0.04,
+   "capped": 26,
+   "overs_engine": 0,
+   "glue_over_range": 0,
+   "glue_max": 4.88,
+   "sum_med": 13.29,
+   "sum_max": 27.54,
+   "limfrac_med": 0.92,
+   "eq9k_lt15": 0,
+   "eq8to10_lt15": 0,
+   "hi_vs_mid_ge_m15": 55,
+   "hi_vs_mid_lt_m3": 3,
+   "hi_vs_mid_worst": -4.04,
+   "c80_beat_abs3": 3,
+   "proxy10_med": -34.65,
+   "proxy10_worst": -19.1,
+   "dyn_n": 20,
+   "dyn_fast": 8,
+   "dyn_sum_gt12": 14,
+   "hp_on": 54,
+   "ms_per_min_med": 2480.57,
+   "pyln_vs_engine_max": 0.0,
+   "pyln_vs_ffmpeg_max": 0.09,
+   "tp16_minus_ceiling_max": -0.03,
+   "tp16_minus_ceiling_med": -0.17,
+   "overs16": 0,
+   "tp16_max": -1.03,
+   "plr_in_med": 16.86,
+   "plr_out_med": 9.89,
+   "lra_out_med": 4.6,
+   "t95_change_med": -0.11,
+   "t95_change_worst": -2.67,
+   "nlLoud_med": -21.34,
+   "nlLoud_worst": -11.77,
+   "sm_change_gt15": 1,
+   "sm_n": 45,
+   "sm_change_max": 1.2,
+   "mono_loss_out_med": -0.41,
+   "mono_worse03": 3,
+   "codec_aac256": {
+    "med": -0.96,
+    "max": -0.24,
+    "gt_m1": 40,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.21
+   },
+   "codec_mp3_320": {
+    "med": -1.04,
+    "max": -0.03,
+    "gt_m1": 27,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.12
+   },
+   "codec_ogg_q9": {
+    "med": -0.99,
+    "max": -0.81,
+    "gt_m1": 33,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.17
+   },
+   "codec_opus128": {
+    "med": -0.26,
+    "max": 2.57,
+    "gt_m1": 64,
+    "gt_0": 18,
+    "n": 64,
+    "growth_med": 0.91
+   },
+   "auto": {
+    "n": 64,
+    "lowered": 5,
+    "lower_max": 0.6,
+    "aac_max": -0.51,
+    "mp3_max": -0.53,
+    "aac_gt_m05": 0,
+    "mp3_gt_m05": 0,
+    "hits_after": 44,
+    "tp16_max": -1.08
+   },
+   "pump_real": {
+    "n": 33,
+    "med": 2.53,
+    "max": 9.48,
+    "gt3": 11,
+    "gt6": 5
+   }
+  },
+  "g9": {
+   "n": 64,
+   "n_meas": 64,
+   "hits": 41,
+   "hits_engine": 41,
+   "hits_beat": 31,
+   "n_beat": 36,
+   "med_miss": -0.36,
+   "capped": 42,
+   "overs_engine": 0,
+   "glue_over_range": 0,
+   "glue_max": 6.13,
+   "sum_med": 18.49,
+   "sum_max": 37.78,
+   "limfrac_med": 0.96,
+   "eq9k_lt15": 0,
+   "eq8to10_lt15": 0,
+   "hi_vs_mid_ge_m15": 55,
+   "hi_vs_mid_lt_m3": 5,
+   "hi_vs_mid_worst": -5.16,
+   "c80_beat_abs3": 4,
+   "proxy10_med": -32.0,
+   "proxy10_worst": -17.8,
+   "dyn_n": 20,
+   "dyn_fast": 5,
+   "dyn_sum_gt12": 17,
+   "hp_on": 54,
+   "ms_per_min_med": 2743.78,
+   "pyln_vs_engine_max": 0.0,
+   "pyln_vs_ffmpeg_max": 0.08,
+   "tp16_minus_ceiling_max": -0.05,
+   "tp16_minus_ceiling_med": -0.16,
+   "overs16": 0,
+   "tp16_max": -1.05,
+   "plr_in_med": 16.86,
+   "plr_out_med": 8.21,
+   "lra_out_med": 3.15,
+   "t95_change_med": -0.57,
+   "t95_change_worst": -4.24,
+   "nlLoud_med": -17.64,
+   "nlLoud_worst": -10.72,
+   "sm_change_gt15": 0,
+   "sm_n": 0,
+   "sm_change_max": null,
+   "mono_loss_out_med": -0.39,
+   "mono_worse03": 0,
+   "codec_aac256": {
+    "med": -0.93,
+    "max": -0.03,
+    "gt_m1": 42,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.23
+   },
+   "codec_mp3_320": {
+    "med": -0.98,
+    "max": 0.05,
+    "gt_m1": 32,
+    "gt_0": 2,
+    "n": 64,
+    "growth_med": 0.16
+   },
+   "codec_ogg_q9": {
+    "med": -0.95,
+    "max": -0.71,
+    "gt_m1": 45,
+    "gt_0": 0,
+    "n": 64,
+    "growth_med": 0.2
+   },
+   "codec_opus128": {
+    "med": -0.13,
+    "max": 1.72,
+    "gt_m1": 64,
+    "gt_0": 28,
+    "n": 64,
+    "growth_med": 1.01
+   },
+   "auto": {
+    "n": 64,
+    "lowered": 7,
+    "lower_max": 0.6,
+    "aac_max": -0.51,
+    "mp3_max": -0.5,
+    "aac_gt_m05": 0,
+    "mp3_gt_m05": 0,
+    "hits_after": 39,
+    "tp16_max": -1.06
+   },
+   "pump_real": {
+    "n": 33,
+    "med": 5.74,
+    "max": 16,
+    "gt3": 29,
+    "gt6": 16
+   }
+  },
+  "sp14": {
+   "n": 64,
+   "dL_maxabs": 4.07,
+   "stages_on": 3,
+   "lim_max": 5.72,
+   "eq_max": 3.39,
+   "null_worst": -8.9,
+   "null_med": -67.2,
+   "atTarget": 57,
+   "fails": [
+    33469,
+    116096,
+    120044,
+    141444,
+    152648,
+    154303
+   ]
+  },
+  "spdef": {
+   "n": 64,
+   "dL_maxabs": 2,
+   "stages_on": 0,
+   "lim_max": 5.1,
+   "eq_max": 1.03,
+   "null_worst": -19.9,
+   "null_med": -67.8,
+   "atTarget": 57,
+   "fails": [
+    33469,
+    95663,
+    123997,
+    141444
+   ]
+  },
+  "tr14": {
+   "n": 64,
+   "hits": 54,
+   "maxband_max": 3.45,
+   "maxband_gt03": 40,
+   "null_lowplr_n": 0,
+   "null_lowplr_worst": null,
+   "other_stages": 0,
+   "overs_engine": 0
+  },
+  "tr11": {
+   "n": 64,
+   "hits": 29,
+   "maxband_max": 3.76,
+   "maxband_gt03": 62,
+   "null_lowplr_n": 0,
+   "null_lowplr_worst": null,
+   "other_stages": 0,
+   "overs_engine": 0
+  }
+ },
+ "probe": {
+  "in": 0.52,
+  "stages": {
+   "edm14": {
+    "out": -14.02,
+    "tp": -1.16,
+    "lim": 1.9,
+    "fast": 0,
+    "glue": 0,
+    "clip": 0,
+    "low": 0
+   },
+   "edm14q": {
+    "out": -13.99,
+    "tp": -1.16,
+    "lim": 2.4,
+    "fast": 0,
+    "glue": 3.1,
+    "clip": 0,
+    "low": 0
+   },
+   "any14": {
+    "out": -14.02,
+    "tp": -1.16,
+    "lim": 1.9,
+    "fast": 0,
+    "glue": 0,
+    "clip": 0,
+    "low": 0
+   },
+   "any14q": {
+    "out": -13.99,
+    "tp": -1.17,
+    "lim": 3.7,
+    "fast": 0,
+    "glue": 3.2,
+    "clip": 0,
+    "low": 0
+   },
+   "edm11": {
+    "out": -11.06,
+    "tp": -1.18,
+    "lim": 4.7,
+    "fast": 0,
+    "glue": 3.5,
+    "clip": 2.2,
+    "low": 0
+   },
+   "loud9": {
+    "out": -9.5,
+    "tp": -1.19,
+    "lim": 9,
+    "fast": 0,
+    "glue": 4.2,
+    "clip": 2.9,
+    "low": 0
+   }
+  },
+  "inLufs": -14.62,
+  "edm14": 0.58,
+  "edm14q": 2.43,
+  "any14": 0.58,
+  "any14q": 3.16,
+  "edm11": 4.51,
+  "loud9": 10.29
+ },
+ "hp": {
+  "n": 16,
+  "tp_rise_max": 0.12,
+  "tp_rise_med": -0.11,
+  "null_empty_eq_worst": -23.8,
+  "null_n": 14
+ },
+ "loud": {
+  "n": 10,
+  "mastered": 10,
+  "overs": 0,
+  "glue_max": 0,
+  "rows": {
+   "8630": [
+    true,
+    0,
+    0,
+    0,
+    -11,
+    -29
+   ],
+   "3979": [
+    true,
+    0,
+    0,
+    0,
+    -11,
+    -31.2
+   ],
+   "9321": [
+    true,
+    0,
+    0,
+    0,
+    -11,
+    -27.3
+   ],
+   "7484": [
+    true,
+    0,
+    0.88,
+    0,
+    -11.01,
+    -38.4
+   ],
+   "8633": [
+    true,
+    0,
+    0,
+    0,
+    -11,
+    -31.3
+   ],
+   "8637": [
+    true,
+    0,
+    0,
+    0,
+    -11,
+    -27
+   ],
+   "9428": [
+    true,
+    0,
+    2.65,
+    0,
+    -11.03,
+    -10.7
+   ],
+   "12270": [
+    true,
+    0,
+    0,
+    0,
+    -11,
+    -25.5
+   ],
+   "110782": [
+    true,
+    0,
+    5.72,
+    0,
+    -11.76,
+    -7.6
+   ],
+   "song230": [
+    true,
+    0,
+    1.31,
+    0,
+    -11.03,
+    -26.6
+   ]
+  },
+  "t26_glue0": 3,
+  "t26_lim15_null20": 2,
+  "t26_n": 3
+ },
+ "gates": [
+  {
+   "item": "ALL",
+   "gate": "any14: 0 true-peak overs (engine meter)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "any14: 0 true-peak overs (16x, independent)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "any14: engine LUFS = pyloudnorm within 0.05 LU",
+   "ok": true,
+   "value": 0.0
+  },
+  {
+   "item": "ALL",
+   "gate": "gdef: 0 true-peak overs (engine meter)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "gdef: 0 true-peak overs (16x, independent)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "gdef: engine LUFS = pyloudnorm within 0.05 LU",
+   "ok": true,
+   "value": 0.0
+  },
+  {
+   "item": "ALL",
+   "gate": "g11: 0 true-peak overs (engine meter)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "g11: 0 true-peak overs (16x, independent)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "g11: engine LUFS = pyloudnorm within 0.05 LU",
+   "ok": true,
+   "value": 0.0
+  },
+  {
+   "item": "ALL",
+   "gate": "g9: 0 true-peak overs (engine meter)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "g9: 0 true-peak overs (16x, independent)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "ALL",
+   "gate": "g9: engine LUFS = pyloudnorm within 0.05 LU",
+   "ok": true,
+   "value": 0.0
+  },
+  {
+   "item": "R5-10",
+   "gate": "loud inputs: 0 true-peak overs (engine meter, -1 dBTP)",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "R5-10",
+   "gate": "table 2.6 files: no glue compression (3)",
+   "ok": true,
+   "value": 3
+  },
+  {
+   "item": "R5-10",
+   "gate": "table 2.6 files: limiter <= 1.5 dB and residual <= -20 dB (3)",
+   "ok": false,
+   "value": 2
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g11: master TP16 <= -1.0 dBTP on 100 %",
+   "ok": true,
+   "value": -1.03
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g11: after AAC 256 (auto control) <= -0.5 dBTP on 100 %",
+   "ok": true,
+   "value": -0.51
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g11: after MP3 320 (auto control) <= -0.5 dBTP on 100 %",
+   "ok": true,
+   "value": -0.53
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g11: hits +-0.5 LU >= 39/64",
+   "ok": true,
+   "value": 46
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g9: master TP16 <= -1.0 dBTP on 100 %",
+   "ok": true,
+   "value": -1.05
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g9: after AAC 256 (auto control) <= -0.5 dBTP on 100 %",
+   "ok": true,
+   "value": -0.51
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g9: after MP3 320 (auto control) <= -0.5 dBTP on 100 %",
+   "ok": true,
+   "value": -0.5
+  },
+  {
+   "item": "PRO-01",
+   "gate": "g9: hits +-0.5 LU >= 28/64",
+   "ok": true,
+   "value": 41
+  },
+  {
+   "item": "PRO-02",
+   "gate": "synthetic pad modulation -14 EDM (edm14q) <= 2.0 dB",
+   "ok": false,
+   "value": 2.43
+  },
+  {
+   "item": "PRO-02",
+   "gate": "synthetic pad modulation -11 EDM <= 4.0 dB",
+   "ok": false,
+   "value": 4.51
+  },
+  {
+   "item": "PRO-02",
+   "gate": "synthetic pad modulation -9 Loud <= 7.0 dB",
+   "ok": false,
+   "value": 10.29
+  },
+  {
+   "item": "PRO-02",
+   "gate": "real pumping -11 median <= 3.0 dB",
+   "ok": true,
+   "value": 2.53
+  },
+  {
+   "item": "PRO-02",
+   "gate": "real pumping -11 max <= 9 dB",
+   "ok": false,
+   "value": 9.48
+  },
+  {
+   "item": "PRO-03",
+   "gate": "any14: glue max <= nominal + 3 dB",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-03",
+   "gate": "gdef: glue max <= nominal + 3 dB",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-03",
+   "gate": "g11: glue max <= nominal + 3 dB",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-03",
+   "gate": "g9: glue max <= nominal + 3 dB",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-03",
+   "gate": "any14 PLR>=20 or LRA>=12: fast compressor 0",
+   "ok": true,
+   "value": "0/20"
+  },
+  {
+   "item": "PRO-03",
+   "gate": "any14 PLR>=20 or LRA>=12: stage sum <= 12 dB",
+   "ok": false,
+   "value": "4/20"
+  },
+  {
+   "item": "PRO-03",
+   "gate": "any14 hits >= 55/64",
+   "ok": true,
+   "value": 55
+  },
+  {
+   "item": "PRO-04",
+   "gate": "sp14: |dLUFS| <= 0.1",
+   "ok": false,
+   "value": 4.07
+  },
+  {
+   "item": "PRO-04",
+   "gate": "sp14: glue/fast/clip/leveller = 0",
+   "ok": false,
+   "value": 3
+  },
+  {
+   "item": "PRO-04",
+   "gate": "sp14: limiter <= 0.5 dB",
+   "ok": false,
+   "value": 5.72
+  },
+  {
+   "item": "PRO-04",
+   "gate": "sp14: every EQ move <= 0.5 dB",
+   "ok": false,
+   "value": 3.39
+  },
+  {
+   "item": "PRO-04",
+   "gate": "sp14: null 2nd vs 1st <= -35 dB",
+   "ok": false,
+   "value": -8.9
+  },
+  {
+   "item": "PRO-04",
+   "gate": "spdef: |dLUFS| <= 0.1",
+   "ok": false,
+   "value": 2
+  },
+  {
+   "item": "PRO-04",
+   "gate": "spdef: glue/fast/clip/leveller = 0",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-04",
+   "gate": "spdef: limiter <= 0.5 dB",
+   "ok": false,
+   "value": 5.1
+  },
+  {
+   "item": "PRO-04",
+   "gate": "spdef: every EQ move <= 0.5 dB",
+   "ok": false,
+   "value": 1.03
+  },
+  {
+   "item": "PRO-04",
+   "gate": "spdef: null 2nd vs 1st <= -35 dB",
+   "ok": false,
+   "value": -19.9
+  },
+  {
+   "item": "PRO-05",
+   "gate": "8 loud tracks: true-peak rise of the EQ stage <= 0.2 dB",
+   "ok": true,
+   "value": 0.12
+  },
+  {
+   "item": "PRO-05",
+   "gate": "already-mastered path, empty EQ: null <= -60 dB",
+   "ok": false,
+   "value": -23.8
+  },
+  {
+   "item": "PRO-06",
+   "gate": "any14: EQ 8-10 kHz < -1.5 dB on <= 3/64",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-06",
+   "gate": "any14: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %",
+   "ok": false,
+   "value": "56/64"
+  },
+  {
+   "item": "PRO-06",
+   "gate": "gdef: EQ 8-10 kHz < -1.5 dB on <= 3/64",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-06",
+   "gate": "gdef: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %",
+   "ok": false,
+   "value": "56/64"
+  },
+  {
+   "item": "PRO-06",
+   "gate": "g11: EQ 8-10 kHz < -1.5 dB on <= 3/64",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-06",
+   "gate": "g11: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %",
+   "ok": false,
+   "value": "55/64"
+  },
+  {
+   "item": "PRO-06",
+   "gate": "g9: EQ 8-10 kHz < -1.5 dB on <= 3/64",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "PRO-06",
+   "gate": "g9: 6-16 kHz vs 0.5-2 kHz >= -1.5 dB on >= 95 %",
+   "ok": false,
+   "value": "55/64"
+  },
+  {
+   "item": "PRO-15",
+   "gate": "any14: |side/mid change| <= 1.5 dB on >= 95 %",
+   "ok": true,
+   "value": "1/47 over (max 1.1)"
+  },
+  {
+   "item": "PRO-15",
+   "gate": "any14: mono-sum loss not worse than input + 0.3 dB",
+   "ok": false,
+   "value": 3
+  },
+  {
+   "item": "PRO-15",
+   "gate": "gdef: |side/mid change| <= 1.5 dB on >= 95 %",
+   "ok": true,
+   "value": "1/45 over (max 1.2)"
+  },
+  {
+   "item": "PRO-15",
+   "gate": "gdef: mono-sum loss not worse than input + 0.3 dB",
+   "ok": false,
+   "value": 3
+  },
+  {
+   "item": "PRO-15",
+   "gate": "g11: |side/mid change| <= 1.5 dB on >= 95 %",
+   "ok": true,
+   "value": "1/45 over (max 1.2)"
+  },
+  {
+   "item": "PRO-15",
+   "gate": "g11: mono-sum loss not worse than input + 0.3 dB",
+   "ok": false,
+   "value": 3
+  },
+  {
+   "item": "PRO-07",
+   "gate": "tr14: PLR<=13 null vs input x gain <= -90 dB",
+   "ok": false,
+   "value": null
+  },
+  {
+   "item": "PRO-07",
+   "gate": "tr14: every 1/3-octave band change <= 0.3 dB on all 64",
+   "ok": false,
+   "value": "40 (max 3.45)"
+  },
+  {
+   "item": "PRO-07",
+   "gate": "tr11: no stage but clipper + limiter",
+   "ok": true,
+   "value": 0
+  },
+  {
+   "item": "REG",
+   "gate": "any14: hits not lower than base (55)",
+   "ok": true,
+   "value": 55
+  },
+  {
+   "item": "REG",
+   "gate": "any14: beat |80 Hz| > 3 dB count not higher than base (5)",
+   "ok": true,
+   "value": 5
+  },
+  {
+   "item": "REG",
+   "gate": "any14: 10 ms proxy median not worse than base + 0.5 (-40.5)",
+   "ok": true,
+   "value": -40.5
+  },
+  {
+   "item": "REG",
+   "gate": "gdef: hits not lower than base (56)",
+   "ok": true,
+   "value": 56
+  },
+  {
+   "item": "REG",
+   "gate": "gdef: beat |80 Hz| > 3 dB count not higher than base (3)",
+   "ok": true,
+   "value": 3
+  },
+  {
+   "item": "REG",
+   "gate": "gdef: 10 ms proxy median not worse than base + 0.5 (-37.95)",
+   "ok": true,
+   "value": -37.95
+  },
+  {
+   "item": "REG",
+   "gate": "g11: hits not lower than base (46)",
+   "ok": true,
+   "value": 46
+  },
+  {
+   "item": "REG",
+   "gate": "g11: beat |80 Hz| > 3 dB count not higher than base (3)",
+   "ok": true,
+   "value": 3
+  },
+  {
+   "item": "REG",
+   "gate": "g11: 10 ms proxy median not worse than base + 0.5 (-34.65)",
+   "ok": true,
+   "value": -34.65
+  },
+  {
+   "item": "REG",
+   "gate": "g9: hits not lower than base (41)",
+   "ok": true,
+   "value": 41
+  },
+  {
+   "item": "REG",
+   "gate": "g9: beat |80 Hz| > 3 dB count not higher than base (4)",
+   "ok": true,
+   "value": 4
+  },
+  {
+   "item": "REG",
+   "gate": "g9: 10 ms proxy median not worse than base + 0.5 (-32.0)",
+   "ok": true,
+   "value": -32.0
+  },
+  {
+   "item": "PRO-03",
+   "gate": "any14 nlLoud per track not worse than base by > 0.5 dB",
+   "ok": true,
+   "value": 0
+  }
+ ]
+}

@@ -92,8 +92,28 @@ export function buildReport(res) {
   if (s.bassComp > 0.2) items.push({ k: 'bass', title: 'Bass kept', text: `Limiting turns down bass-heavy passages more than the rest, so the bass would have lost level. We measured that loss and gave ${f1(s.bassComp)} dB back with a low shelf before the limiter.` });
   else if (s.bassComp < -0.2) items.push({ k: 'bass', title: 'Bass kept in balance', text: `In your mix the mids set the loudest peaks, so limiting turned the mids down more than the bass and the bass would have stood out. We measured that and took ${f1(-s.bassComp)} dB off below about 130 Hz before the limiter.` });
   if (s.topComp > 0.2) items.push({ k: 'top', title: 'Air kept', text: `Clipping and limiting take a little off the top of a dense mix (cymbals and air lose more than the mids). We measured that and gave ${f1(s.topComp)} dB back above about 5 kHz before the limiter, so the master keeps the brightness your EQ set.` });
+  // review 9 (R9-20): the stage limits the user set, and whether one of them stopped the master short of its target
+  if (d.stage) {
+    const st = d.stage, w = [];
+    if (st.eq !== undefined) w.push(st.eq === 0 ? 'corrective EQ off' : `corrective EQ at ${Math.round(st.eq * 100)} %`);
+    if (st.hp === false) w.push('clean-up high-pass off');
+    if (st.glue === false) w.push('glue compressor off'); else if (typeof st.glue === 'number') w.push(`glue compressor at most ${f1(st.glue)} dB`);
+    if (st.fast === false) w.push('fast compressor off');
+    if (st.lev === false) w.push('leveller off');
+    if (st.low === false) w.push('low band off');
+    if (st.keep === false) w.push('bass/air keeping off');
+    if (st.img === false) w.push('stereo image keeping off');
+    if (st.clip === false) w.push('clipper off'); else if (typeof st.clip === 'number') w.push(`clipper at most ${f1(st.clip)} dB`);
+    if (typeof st.lim === 'number') w.push(`limiter at most ${f1(st.lim)} dB`);
+    items.push({ k: 'stage', title: s.capped && !s.gainCapped ? `Best clean level within your stage limits: ${f1(a.lufs)} LUFS` : 'Your stage limits', text: `You set: ${w.join(', ')}.${s.capped && !s.gainCapped ? ` With these limits the master stops at ${f1(a.lufs)} LUFS instead of ${f1(d.lufs)} LUFS${typeof st.lim === 'number' ? ' – the limiter limit is what stopped it' : ''}.` : ''}` });
+  }
+  // R9-10: limiter character Clean
+  if (d.limClean) items.push({ k: 'clean', title: 'Limiter: Clean', text: s.stdLufs != null && s.stdLufs > a.lufs + 0.05
+    ? `The Clean limiter keeps its slow recovery, so the mix pumps less with the beat. Standard would have reached ${f1(s.stdLufs)} LUFS – ${f1(s.stdLufs - a.lufs)} LU louder than this master.`
+    : d.limClean === 'loud' ? `The Clean limiter recovers slowly and takes at most ${f1(d.limCapFinal)} dB off the loud peaks (Standard allows ${f1(d.maxLimGr)} dB), so the mix pumps less with the beat. If the song stops short of ${f1(d.lufs)} LUFS, Standard would get louder.`
+    : 'The Clean limiter keeps its slow recovery, so the mix pumps less with the beat. On this song Standard would not be louder.' });
   const limWarn = s.limMaxGr > 7;
-  items.push({ k: 'limiter', warn: limWarn, title: 'Limiter', text: `The true-peak limiter (with hold, so held bass notes are not distorted) took at most ${f1(s.limMaxGr)} dB off the peaks (average ${f1(s.limAvgGr)} dB while active).${limWarn ? ' That is a lot of limiting; if transients sound flattened, pick a lower loudness target.' : ''}` });
+  items.push({ k: 'limiter', warn: limWarn, title: 'Limiter', text: `The true-peak limiter (with hold, so held bass notes are not distorted) took at most ${f1(s.limMaxGr)} dB off the peaks (average ${f1(s.limAvgGr)} dB while active)${d.stage && typeof d.stage.lim === 'number' ? `; you allowed at most ${f1(d.stage.lim)} dB` : ''}.${limWarn ? ' That is a lot of limiting; if transients sound flattened, pick a lower loudness target.' : ''}` });
   // stereo
   if (d.monoBass) items.push({ k: 'stereo', title: 'Low end in mono', text: d.autoMono ? ((b.spectrum.lowCorr ?? 1) < 0.3 ? `Your bass was partly out of phase between left and right (low-end correlation ${(b.spectrum.lowCorr).toFixed(2)}), so it would lose level on mono speakers. We made everything below ${d.monoFreq} Hz mono.` : `Your bass had a lot of stereo content (side signal ${f1(b.spectrum.sideLowRatioDb)} dB relative to the centre below 120 Hz). We made everything below ${d.monoFreq} Hz mono so it stays solid on phones, mono speakers and club systems.`) : `Everything below ${d.monoFreq} Hz is now mono, which keeps the low end solid on any system.` });
   if (s.widthFix < -0.05) items.push({ k: 'image', title: 'Stereo image kept', text: `Compression and limiting turn the centre (kick, bass, vocal) down more than the sides, so the master came out ${f1(s.smDrift)} dB wider than your mix (side-to-mid ratio). We turned the sides down by ${f1(-s.widthFix)} dB before the limiter, so the image stays within ${f1(Math.abs(s.smOut ?? 0) < 0.05 ? 0.1 : Math.abs(s.smOut))} dB of yours; the mono sum is not changed.` });
