@@ -1,7 +1,7 @@
 // Tests for the musician-score work (MUSICIAN_SCORE_FABLE_2026-12-01.md, "path to 10/10"). Run: node --test tests/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { master, analyse } from '../dsp/master.js';
+import { master, analyse, eqResponse } from '../dsp/master.js';
 import { resolveSettings } from '../dsp/presets.js';
 import { buildReport } from '../dsp/report.js';
 import { rng } from '../dsp/wav.js';
@@ -34,16 +34,20 @@ test('M1: with a reference the chosen loudness target is kept (tone only by defa
   assert.equal(Math.round(res2.decisions.lufs * 10), Math.round(Math.max(-20, ref.lufs) * 10));
 });
 
-test('M1: reference strength 0 means no reference EQ, and the stated caps hold at every frequency', () => {
+test('M1 + REF-12 (2026-12-08): reference strength 0 = the normal master\'s EQ, the amount moves in a straight line, caps hold', () => {
   const song = mix(44100, 6, 5, 0), ref = analyse(mix(44100, 6, 9, 1), 44100);
   const st = resolveSettings('balanced', 'auto', {});
+  const rN = master(song, 44100, st, null);
   const r0 = master(song, 44100, Object.assign({}, st, { refStrength: 0 }), ref);
-  assert.equal(r0.decisions.corrective.length, 0);
+  assert.deepEqual(r0.decisions.corrective, rN.decisions.corrective, '0 % = exactly the filters of the master without a reference');
   const r1 = master(song, 44100, Object.assign({}, st, { refStrength: 1 }), ref);
   assert.ok(r1.decisions.corrective.length > 0, 'full strength moves the EQ');
   const r6 = master(song, 44100, st, ref);
-  const sum = q => q.reduce((s, x) => s + Math.abs(x.gain), 0);
-  assert.ok(sum(r6.decisions.corrective) <= sum(r1.decisions.corrective) + 1e-9, 'default 60 % moves less than 100 %');
+  const f = r1.decisions.refFit, f6 = r6.decisions.refFit;
+  assert.ok(f && f6 && f.reach > 0 && f.reach <= 1, 'decisions.refFit with the reach of the guard');
+  assert.ok(f.gap1 < f.gapN && f6.gap1 < f.gapN + 1e-9 && f.gap1 <= f6.gap1 + 0.05, 'closer to the reference than the normal master, 100 % at least as close as 60 %');
+  const resp = q => eqResponse(q, 44100, Array.from({ length: 112 }, (_, i) => 30 * 2 ** (i / 12)));
+  for (const v of resp(r1.decisions.corrective)) assert.ok(v >= -5.0 - 1e-6 && v <= 4.0 + 1e-6, `reference EQ within the stated caps (${v})`);
   const rep = buildReport(r1).items.find(i => i.k === 'eq');
   assert.match(rep.text, /capped at 5\.0 dB of cut and 4\.0 dB of boost/);
   assert.ok(!/\. every/.test(rep.text), 'no lower-case sentence start');

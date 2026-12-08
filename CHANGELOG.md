@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.6 (2026-12-06) – engine sha256 f58bbbcc6df7
+## 2026.12.8 (2026-12-08) – engine sha256 268fea9d8a71
+
+- Reference matching: “How closely” now moves in even steps from the normal master (0 %) to as close as the EQ safely goes (100 %), and a reference now counts for every song – before, a mix already at the target loudness or already limited ignored it. With each song’s own released master as the reference (21 mix/master pairs), the tone gap at 100 % fell from 0.92 to 0.70 dB on 11 electronic tracks (mix: 1.18 dB) and from 0.23 to 0.17 dB on 10 rock tracks. On 13 cross-genre song pairs the share of the gap closed is 7 / 13 / 16 / 21 / 24 % at 20 / 40 / 60 / 80 / 100 % (before: 17 % at 20 % and 21–22 % from 40 % on), and bands that end more than 1 dB further from the reference than the normal master leaves them went from 26–29 to 0–2. Masters without a reference are unchanged: every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-06
 
 - New opt-in controls under Advanced → Stage limits: switch off or cap each stage (corrective EQ, glue compressor, clipper, limiter, high-pass, fast compressor) – when a limit stops the song short of its loudness, it ends at its best clean level and the report names the stage; limiter character “Clean” (slower recovery, less pumping on beat-driven songs at −11 and −9 LUFS, a little quieter – the report says how much louder Standard would be); a reference track now travels as data in the recall string, so the string alone reproduces the master. Nothing changes unless you set them: every render of the 64-song set is identical.
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs

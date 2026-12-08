@@ -99,6 +99,104 @@ export function fitEq(desired, fs, caps = { cut: 3.5, boost: 2.5 }) {
   return BANK.map(([type, fc, Q], k) => ({ type, fc, Q, gain: Math.round(g[k] * 100) / 100 }));
 }
 
+// ---------- reference matching (engine round 2026-12-07/08, owner-approved; REVIEW_FABLE_REFERENCE_2026-12-07.md REF-12) ----------
+// The amount k (0..1) moves the EQ in a straight line from the normal master's corrective EQ (k = 0: exactly the filters the master
+// uses without a reference) to the reference fit (k = 1), filter gain by filter gain, so the closeness grows in proportion to k.
+// The fit aims at the whole level-aligned difference, smoothed over about half an octave (REF_SIG thirds), within REF_CAPS (edges
+// 60 % / 40 %). Guard: after re-aligning on the median of 100 Hz–8 kHz (as every comparison does), no band may end more than
+// REF_WORSE dB further from the reference than the normal master leaves it – for any difference within ±REF_U of the measured one
+// (±REF_U_LOW below REF_LOW_F), because the engine's mid-channel spectrum and an independent L+R band measurement differ by up to
+// about 1 dB (several dB in the low end, where side bass and the band's own slope count). Bands that break it get a corrected wish
+// and four times the weight per round (refit, up to 10 rounds); if one still does, the whole fit is blended back toward the normal
+// EQ until none does (the "reach" in decisions.refFit).
+export const REF_SIG = 0.7, REF_WORSE = 0.5, REF_U = 0.8, REF_U_LOW = 4, REF_LOW_F = 125;
+export function refDiff(m, t) {   // song minus reference per band, level-aligned on the median of 100 Hz - 8 kHz (as correctionCurve)
+  const nb = BANDS.length, ds = [];
+  for (let b = 0; b < nb; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && m[b] > -100 && t[b] > -100) ds.push(m[b] - t[b]);
+  ds.sort((a, b) => a - b);
+  const off = ds.length ? (ds.length % 2 ? ds[(ds.length - 1) / 2] : 0.5 * (ds[ds.length / 2 - 1] + ds[ds.length / 2])) : 0;
+  return BANDS.map((f, b) => (m[b] > -100 && t[b] > -100 ? m[b] - t[b] - off : null));
+}
+// the reference fit's own bank: shelves at 45 Hz / 13 kHz and a bell every third of an octave from 63 Hz to 10 kHz (Q 3, about half
+// an octave wide), so the fit can follow a difference that changes sign within an octave without pushing the neighbouring band the
+// wrong way (the ten wide filters of EQ_BANK could not: 1-4 bands per pair ended > 1 dB further away, REVIEW_FABLE_REFERENCE)
+export const REF_BANK = [['lowshelf', 45, 0.7], ...Array.from({ length: 23 }, (_, i) => ['peak', Math.round(63 * mpow(2, i / 3)), 3]), ['highshelf', 13000, 0.7]];
+// a filter's response as a 1/3-octave band hears it: the power gain averaged over 7 points across the band (a centre-only response
+// misses the ripple between neighbouring narrow bells)
+const REF_PTS = [-3, -2, -1, 0, 1, 2, 3].map(i => mpow(2, i / 21));
+const REF_GRID = Array.from({ length: 448 }, (_, i) => 30 * mpow(2, i / 48));
+function bandRespOne(q, fs) {
+  if (!q || Math.abs(q.gain) < 1e-4) return new Array(BANDS.length).fill(0);
+  const co = designOf(q, fs);
+  return BANDS.map(f => { let p = 0, n = 0; for (const m of REF_PTS) { const ff = f * m; if (ff >= fs / 2) continue; p += mpow(10, biquadDb(co, fs, ff) / 10); n++; } return n ? 10 * mlog10(p / n) : 0; });
+}
+export function refBandResp(filters, fs) { const r = new Array(BANDS.length).fill(0); for (const q of filters.filter(Boolean)) { const o = bandRespOne(q, fs); for (let b = 0; b < r.length; b++) r[b] += o[b]; } return r; }
+// weighted Gauss-Newton fit of the bank to a dB curve per band (w = 0: ignored), ridge penalty; the caps then hold on a 1/48-octave grid
+function fitW(desired, w, fs, caps, ridge, bank = REF_BANK) {
+  const BANK = bank.filter(([, fc]) => fc < 0.42 * fs), K = BANK.length;
+  const idx = BANDS.map((f, b) => b).filter(b => w[b] > 0);
+  const g = new Array(K).fill(0);
+  const one = (k, gk) => bandRespOne({ type: BANK[k][0], fc: BANK[k][1], Q: BANK[k][2], gain: gk }, fs);
+  const per = BANK.map((_, k) => one(k, 0));
+  const sum = () => BANDS.map((_, b) => per.reduce((s, r) => s + r[b], 0));
+  for (let it = 0; it < 8; it++) {
+    const r0 = sum(), e = idx.map(b => desired[b] - r0[b]), J = [];
+    for (let k = 0; k < K; k++) { const r1 = one(k, g[k] + 0.25); J.push(idx.map(b => (r1[b] - per[k][b]) / 0.25)); }
+    const A = Array.from({ length: K }, (_, a) => Array.from({ length: K }, (_, c) => J[a].reduce((s, v, i) => s + w[idx[i]] * v * J[c][i], 0) + (a === c ? ridge : 0)));
+    const y = J.map(row => row.reduce((s, v, i) => s + w[idx[i]] * v * e[i], 0));
+    const dg = solve(A, y);
+    for (let k = 0; k < K; k++) { g[k] = clamp(g[k] + dg[k], -caps.cut, caps.boost); per[k] = one(k, g[k]); }
+  }
+  const out = () => BANK.map(([type, fc, Q], k) => ({ type, fc, Q, gain: g[k] }));
+  let worst = 1;
+  eqResponse(out(), fs, REF_GRID.filter(f => f < fs / 2.2)).forEach(v => { if (v < -caps.cut - 0.05) worst = Math.min(worst, caps.cut / -v); if (v > caps.boost + 0.05) worst = Math.min(worst, caps.boost / v); });
+  if (worst < 1) for (let k = 0; k < K; k++) g[k] *= worst;
+  return out();
+}
+// normal = the normal master's corrective filters for this song; returns { filters, reach, gap0, gapN, gapF, gap1 } (tone gap to the
+// reference, RMS dB over 40 Hz - 12.5 kHz on the engine's bands: input, normal EQ, full fit, this amount)
+export function refMatch(an, ref, normal, k, fs, minF, caps = REF_CAPS) {
+  const nb = BANDS.length, e0 = refDiff(an.spectrum.bands, ref.spectrum.bands);
+  const use = BANDS.map((f, b) => e0[b] !== null && f >= Math.max(30, minF || 0) && f <= 16000 && f < fs / 2.2);
+  const rOf = fl => refBandResp(fl, fs), rN = rOf(normal);
+  const MIDB = BANDS.map((f, b) => b).filter(b => use[b] && BANDS[b] >= 100 && BANDS[b] <= 8000);
+  const offOf = r => { const v = MIDB.map(b => e0[b] + r[b]).sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : 0.5 * (v[v.length / 2 - 1] + v[v.length / 2])) : 0; };
+  const sm = BANDS.map((_, b) => { if (!use[b]) return 0; let s = 0, w = 0; for (let j = 0; j < nb; j++) { if (!use[j]) continue; const wk = mexp(-0.5 * ((j - b) / REF_SIG) ** 2); s += wk * e0[j]; w += wk; } return w ? s / w : 0; });
+  const D = BANDS.map((f, b) => { if (!use[b]) return 0; const edge = f < 50 || f > 12000; return clamp(-sm[b], -(edge ? caps.cut * 0.6 : caps.cut), edge ? caps.boost * 0.4 : caps.boost); });
+  const W = use.map(u => (u ? 1 : 0));
+  // allowed (re-aligned) response per band: |x + r| <= |x + n| + REF_WORSE for x = e0 ± U (both ends bound the interval). Two versions:
+  // the fit aims inside ivF, where n = the response of whichever is closer to the reference in that band – the mix itself (n = 0) or the
+  // normal master (rN), so a band the normal EQ had moved away is brought back (bench 2026-12-08: electronica pairs ended as far from the
+  // reference as the mix); ivG (n = rN: no band further than the normal master leaves it) is the blend-back's fallback
+  const oN = offOf(rN);
+  const ivOf = best => BANDS.map((_, b) => { if (!use[b]) return null; const U = BANDS[b] < REF_LOW_F ? REF_U_LOW : REF_U, nN = rN[b] - oN, n = best && Math.abs(e0[b]) < Math.abs(e0[b] + nN) ? 0 : nN, x1 = e0[b] - U, x2 = e0[b] + U, L1 = Math.abs(x1 + n) + REF_WORSE, L2 = Math.abs(x2 + n) + REF_WORSE; return [Math.max(-x1 - L1, -x2 - L2), Math.min(-x1 + L1, -x2 + L2)]; });
+  const ivF = ivOf(true), ivG = ivOf(false);
+  const over = (r, iv) => { const o = offOf(r); return BANDS.map((_, b) => (use[b] ? Math.max(0, r[b] - o - iv[b][1]) - Math.max(0, iv[b][0] - (r[b] - o)) : 0)); };
+  let full = fitW(D, W, fs, caps, 0.5);
+  for (let it = 0; it < 10; it++) {
+    const r = rOf(full), ov = over(r, ivF); if (!ov.some(v => Math.abs(v) > 1e-9)) break;
+    for (let b = 0; b < nb; b++) if (Math.abs(ov[b]) > 1e-9) { D[b] = r[b] - ov[b] - 0.1 * Math.sign(ov[b]); W[b] = Math.min(256, W[b] * 4); }
+    full = fitW(D, W, fs, caps, 0.5);
+  }
+  // the normal master's EQ as a curve on the same bank, then the straight line from it to the fit
+  const gN = fitW(rN.map((v, b) => (use[b] ? v : 0)), use.map(u => (u ? 1 : 0)), fs, { cut: 12, boost: 12 }, 0.05).map(q => q.gain);
+  const mix = a => full.map((q, i) => ({ type: q.type, fc: q.fc, Q: q.Q, gain: gN[i] + a * (q.gain - gN[i]) }));
+  // blend-back: ivF, except in bands where the normal EQ (a = 0) is already outside ivF – there blending cannot meet ivF, and insisting
+  // would pull the whole fit to reach 0 (3 of Fable's 13 pairs); those bands also accept ivG (no further than the normal master leaves
+  // them): the union of both, so the reach is never below the ivF-only blend (ivG alone cut it to 0.3–0.5 on the bench's electronica)
+  const ov0 = over(rOf(mix(0)), ivF), ivB = ivF.map((v, b) => (v && Math.abs(ov0[b]) > 1e-9 ? [Math.min(v[0], ivG[b][0]), Math.max(v[1], ivG[b][1])] : v));
+  const bad = a => over(rOf(mix(a)), ivB).some(v => Math.abs(v) > 1e-9);
+  let a = 1;
+  if (bad(1)) { let lo = 0, hi = 1; for (let i = 0; i < 12; i++) { const m = 0.5 * (lo + hi); if (bad(m)) hi = m; else lo = m; } a = lo; }
+  const gap = r => { const o = offOf(r); let s = 0, n = 0; for (let b = 0; b < nb; b++) if (use[b] && BANDS[b] >= 40 && BANDS[b] <= 12600) { s += (e0[b] + r[b] - o) ** 2; n++; } return n ? Math.sqrt(s / n) : 0; };
+  let filters = k <= 0 ? normal.slice() : mix(a * k);
+  if (k > 0) {   // the caps the report states hold for the filters actually used (the straight line may add the two fits' ripples)
+    let worst = 1; eqResponse(filters, fs, REF_GRID.filter(f => f < fs / 2.2)).forEach(v => { if (v < -caps.cut) worst = Math.min(worst, caps.cut / -v); if (v > caps.boost) worst = Math.min(worst, caps.boost / v); });
+    filters = filters.map(q => ({ ...q, gain: Math.trunc(q.gain * worst * 100) / 100 })).filter(q => Math.abs(q.gain) >= 0.05);
+  }
+  return { filters, reach: a, gap0: gap(new Array(nb).fill(0)), gapN: gap(rN), gapF: gap(rOf(mix(a))), gap1: gap(rOf(filters)) };
+}
+
 function solve(A, y) {
   const n = y.length, M = A.map((r, i) => [...r, y[i]]);
   for (let c = 0; c < n; c++) {
@@ -201,7 +299,7 @@ export function decide(an, s, ref) {
   // the review's clean 808 loop read 0.0 dB. Not used; master() falls back to gain + limiter instead, see there.)
   if (ref) {
     target = ref.spectrum.bands;
-    corr = refK * eqK > 0.005 ? correctionCurve(an.spectrum.bands, target, refK * eqK, { maxBoost: REF_CAPS.boost, maxCut: REF_CAPS.cut, dead: 0.75, reference: true, minF }) : new Array(BANDS.length).fill(0);
+    corr = new Array(BANDS.length).fill(0);
   } else {
     target = prof.med;
     // tolerance: 80 % of the genre's interquartile half-width; 60 % for 'any genre', whose pooled range also holds the
@@ -214,7 +312,14 @@ export function decide(an, s, ref) {
   if (!ref && s.monoMode === 'eager') for (let b = 0; b < BANDS.length; b++) if (BANDS[b] < 125 && corr[b] < -1.5) corr[b] = -1.5;
   const tr = !!s.transparent && !ref;   // Transparent style (PRO-07): loudness and ceiling only
   // a file at the target / already limited (PRO-04) gets no EQ at all: 35 % still moved bands by up to 2.4 dB on a second pass
-  let corrective = (ref && refK * eqK <= 0.005) || tr || keep || eqK === 0 ? [] : fitEq(corr, fs, ref ? REF_CAPS : PROFILE_CAPS).filter(q => Math.abs(q.gain) >= 0.3);
+  let corrective = ref || tr || keep || eqK === 0 ? [] : fitEq(corr, fs, PROFILE_CAPS).filter(q => Math.abs(q.gain) >= 0.3);
+  let refFit = null;
+  if (ref && eqK > 0) {   // also on the level-only paths (at target / limited below): a loaded reference is never ignored (bench 2026-12-08)
+    // the normal master's corrective EQ for this song (exactly the no-reference path below), then the straight line toward the reference
+    const s0 = Object.assign({}, s, { refLoud: false, refStrength: undefined }), dN = decide(an, s0, null);
+    refFit = refMatch(an, ref, dN.corrective, refK * eqK, fs, minF);
+    corrective = refFit.filters;
+  }
   // bass-to-mid tilt of the corrective EQ (63-100 Hz against the median of 250 Hz-2 kHz) is capped at -2.5 dB: on
   // sub-heavy mixes a bass cut plus a mid boost plus the limiter took up to 6 dB off 80 Hz against the mids (third review
   // D7). The bass cuts are scaled down until the tilt is within the cap; the bass keeping after the dynamics holds the rest.
@@ -280,7 +385,7 @@ export function decide(an, s, ref) {
     lufs, tp: s.tp, monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
     limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: comp11 ? GLUE_SC_11 : 90, limSlow: comp11 ? LIM_SLOW_11 : null,
     clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6),
-    refLoud: refL, refStrength: ref ? refK : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? REF_CAPS : null, eqCaps: ref ? REF_CAPS : PROFILE_CAPS };
+    refLoud: refL, refStrength: ref ? refK : null, refFit: refFit ? { reach: refFit.reach, gap0: refFit.gap0, gapN: refFit.gapN, gapF: refFit.gapF, gap1: refFit.gap1 } : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? REF_CAPS : null, eqCaps: ref && refK * eqK > 0 ? REF_CAPS : PROFILE_CAPS };
   return applyStage(applyClean(d, s), stg, eqK);
 }
 // R9-20: the stage limits on top of the decisions (nothing changes for an empty object)
