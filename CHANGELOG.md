@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.8 (2026-12-08) – engine sha256 268fea9d8a71
+## 2026.12.8-2 (2026-12-08) – engine sha256 2df1e06f180a
+
+- Changes you can hear: the default loudness is now −11 LUFS for every genre (−14 Spotify, −16 Apple and −9 are one click) – at −14 a well-mixed song often changed too little to hear: with level-matched A/B on 85 songs, songs with an audible change went from 69 to 84 (10 well-mixed rock songs: 2 → 10). One tap of Warmer is now +2.0 dB, Brighter / Darker 1.5 dB (audible on 82 and 75 of 85 songs, before 1 and 0); the Bright style +2.5 dB. Punchy and “More punch” now drive a transient shaper that lifts the first milliseconds of each hit (Punchy up to 6 dB; audible on 64 of 85 songs, before 1; one “More punch” tap 58, before 0), with half the clipper so the lifted hits are not clipped flat again – Punchy masters at −11 often end at their best clean level, about 1 LU quieter. A mix that only happens to sit near the target loudness (peak-to-loudness ratio 12 dB or more) now gets the full chain instead of level only. 0 true-peak overs.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-08
 
 - Reference matching: “How closely” now moves in even steps from the normal master (0 %) to as close as the EQ safely goes (100 %), and a reference now counts for every song – before, a mix already at the target loudness or already limited ignored it. With each song’s own released master as the reference (21 mix/master pairs), the tone gap at 100 % fell from 0.92 to 0.70 dB on 11 electronic tracks (mix: 1.18 dB) and from 0.23 to 0.17 dB on 10 rock tracks. On 13 cross-genre song pairs the share of the gap closed is 7 / 13 / 16 / 21 / 24 % at 20 / 40 / 60 / 80 / 100 % (before: 17 % at 20 % and 21–22 % from 40 % on), and bands that end more than 1 dB further from the reference than the normal master leaves them went from 26–29 to 0–2. Masters without a reference are unchanged: every render of the 64-song set is identical.
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs

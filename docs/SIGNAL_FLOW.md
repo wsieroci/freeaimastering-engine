@@ -20,14 +20,15 @@ every setting from the analysis, `renderS()` runs the chain, then the "never qui
 
 Settings come from `resolveSettings(style, genre, overrides)` in `dsp/presets.js`: `STYLES` (tone, punch, width, glue depth,
 EQ strength, limiter release and cap), `GENRES` (measured profile, clean-up high-pass frequency, mono rule, dynamics class),
-`TARGETS` (loudness and ceiling; the default ceiling is −1 dBTP on every target).
+`TARGETS` (loudness and ceiling; the default ceiling is −1 dBTP on every target). Default target since 2026-12-08: Competitive
+−11 LUFS for every genre and for the Balanced / Warm / Bright / Punchy / Transparent styles (Gentle −16, Loud −9, Podcast / voice −16).
 
 Paths that change less than the full chain (checked in this order):
 
 | Path | Condition | What runs |
 |---|---|---|
 | Already mastered | louder than −11 LUFS and PLR below 9.5 dB, or PLR from the true peak capped at 0 dBFS below `MASTERED_PLR` (10 dB) | EQ at 35 %, no glue / fast compressor / clipper / leveller / low band; level and ceiling |
-| At target (`atTarget`) | within 1 LU of the target and PLR ≤ ceiling − target + 1.5 dB | level and ceiling only, no EQ |
+| At target (`atTarget`) | within 1 LU of the target and PLR ≤ ceiling − target + 1.5 dB, and the file looks finished (since 2026-12-08): PLR below `AT_PLR` (12 dB), or within 0.25 LU of the target, or a true peak within 0.5 dB under the ceiling with a flat top (loudest 1 % of 10 ms peaks within 1.2 dB) | level and ceiling only, no EQ |
 | Limited below (`limitedBelow`) | true peak within 0.35 dB under the ceiling, loudest 1 % of 10 ms peaks within 1.2 dB, quieter than the target | keeps its level, ceiling only |
 | Transparent style | style `transparent` | gain, clipper at 60 % of its budget, limiter; nothing else |
 | Very dynamic, "Any genre" | PLR ≥ 20 dB or LRA ≥ 12 LU (classical class from PLR ≥ 23 dB and LRA ≥ 12 LU) | budget of the soft / classical class, glue at half depth, limiter cap `DYN_LIM` (5 dB), single peaks + 2 dB |
@@ -55,6 +56,16 @@ Paths that change less than the full chain (checked in this order):
   At competitive targets (−12 … −9.05 LUFS) release `GLUE_RELEASE_11` (1.5 s) and side-chain high-pass `GLUE_SC_11` (300 Hz).
 - Range: planned depth + `GLUE_RANGE` (3 dB); very dynamic mixes + 1.5 dB.
 - Optional three-band compressor (zero-phase complementary split) instead of the glue.
+
+## 3b. Transient shaper (`shapeS()`, since 2026-12-08)
+
+- Amount: (punch − `SHAPE_FROM` (0.6)) × `SHAPE_PER` (20) dB, at most `SHAPE_MAX` (8 dB), times `SHAPE_CLS` (soft class 0.5,
+  classical and voice 0). Balanced (punch 0.5) 0 dB, one "More punch" tap (0.9) 6 dB like Punchy, two taps (1.0) 8 dB. Off on the mastered /
+  at-target / limited-below / Transparent paths and on clipped inputs.
+- Detector: peak over the channels, causal sliding maximum over `SHAPE_HOLD_MS` (10 ms), fast follower 0.5 / 10 ms over a slow
+  follower `SHAPE_SLOW_MS` (40 ms) / 120 ms; gain (fast / slow)³ while the fast stands above the slow, capped at the amount,
+  smoothed with a 2 ms one-pole. Runs after the glue compressor and before the planning model, so the limiter plan includes it.
+- The transient clipper budget shrinks by shaper dB / 12 (Punchy × 0.5), so the lifted attacks are not clipped flat again.
 
 ## 4. Planning model of the final limiter
 

@@ -16,7 +16,8 @@ function run(ctx, s, edit) {
   const before = analyseS(ctx, IN, FS), { r, after } = masterTakeS(ctx, IN, FS, before, s, null, edit);
   return { sha: sha(r.channels.map(wholeOf)), lufs: after.lufs };
 }
-const CASES = [['loud', 'edm', { target: 'loud' }, null], ['balanced', 'auto', { target: 'streaming', deess: 4 }, null], ['warm', 'hiphop', { multiband: true, monoBass: true, width: 0.8 }, { fadeIn: 1, fadeOut: 3 }]];
+const CASES = [['loud', 'edm', { target: 'loud' }, null], ['balanced', 'auto', { target: 'streaming', deess: 4 }, null], ['warm', 'hiphop', { multiband: true, monoBass: true, width: 0.8 }, { fadeIn: 1, fadeOut: 3 }],
+  ['punchy', 'auto', {}, null], ['balanced', 'rock', { punch: 1 }, null]];   // transient shaper (2026-12-08): state carried across blocks
 for (const [style, genre, over, edit] of CASES) {
   test(`block renderer = in-memory render (${style}, ${genre}, ${JSON.stringify(over)})`, () => {
     const s = resolveSettings(style, genre, over), a = run(memCtx(), s, edit);

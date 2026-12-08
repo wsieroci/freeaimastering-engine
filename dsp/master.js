@@ -284,7 +284,12 @@ export function decide(an, s, ref) {
   // target allows (PLR at most the ceiling-to-target distance + 1.5 dB) – typically our own master fed back in, or a mix
   // with a limiter on the bus – gets level and ceiling only: no glue, fast compressor, clipper, leveller or clean-up
   // high-pass, EQ at 35 %. Mastering a master again then changes (almost) nothing.
-  const atTarget = !refL && !mastered0 && Math.abs(an.lufs - s.lufs) <= 1.0 && plr <= (s.tp - s.lufs) + 1.5;
+  // Level-only rule v2 (QUALITY_BENCH_FABLE_2026-12-08 §6.3, owner 2026-12-08): "at target" only for files that look finished – PLR
+  // under AT_PLR (already limited), OR within 0.25 LU of the target (our own masters land within 0.04 LU), OR a true peak within
+  // 0.5 dB under the ceiling with a limiter's flat top. A peak-normalised MIX that happens to sit within 1 LU of the target
+  // (electronica premasters at -13 ... -15, typical -16 ... -18 premasters at the Apple target) gets the normal chain.
+  const atLike = plr < AT_PLR || Math.abs(an.lufs - s.lufs) <= 0.25 || (an.tpDb >= s.tp - 0.5 && an.tpDb <= s.tp + 0.05 && (an.clip ? an.clip.topSpreadDb : 99) <= 1.2);
+  const atTarget = !refL && !mastered0 && atLike && Math.abs(an.lufs - s.lufs) <= 1.0 && plr <= (s.tp - s.lufs) + 1.5;
   // ... and a file that is already limited to this ceiling (true peak within 0.35 dB under it, the loudest 1 % of its 10 ms
   // peaks within 1.2 dB of each other – a limiter's flat top) but quieter than the target: our own "best clean master" fed
   // back in, or a master someone stopped early on purpose. Pushing it would only add another layer of limiting, so it keeps
@@ -362,6 +367,10 @@ export function decide(an, s, ref) {
   // and a glue range of 1.5 dB: on 20 such songs the stages together took up to 25 dB at -14 before (3 dB for the classical
   // class was tried: 3 songs that already stopped short ended 3.6-4.3 LU quieter still)
   const attackMs = 8 + s.punch * 40;              // longer attack lets transients through = more punch
+  // transient shaper (2026-12-08, QUALITY_BENCH_FABLE §6.2): punch above SHAPE_FROM lifts the attacks – Punchy (0.9) +6 dB, one
+  // "More punch" tap from Balanced (ask.js TAP_PUNCH: 0.9) the same, two taps (1.0) SHAPE_MAX. Never on the level-only / already mastered paths,
+  // clipped or Transparent files; half for the soft class, none for classical and voice.
+  const shapeDb = light || clipped || tr ? 0 : Math.round(clamp((s.punch - SHAPE_FROM) * SHAPE_PER, 0, SHAPE_MAX) * (SHAPE_CLS[cls] ?? 1) * 100) / 100;
   // glue detector (pro review PRO-02, 2026-12-03): 25 ms RMS and 400-500 ms release (before: 8 ms, 150-250 ms), so it
   // rides passages instead of snapping back after every kick. A slower detector (150 ms) pumped even less but no longer
   // shaved the kick before the limiter: the clipper took over and the pilot-tone IM test at -11 failed (-28.7 dB); 25 ms
@@ -380,8 +389,10 @@ export function decide(an, s, ref) {
   if (sp.corr < 0.2 && width > 1) width = 1;                              // do not widen a mix that is already phasey
   // gain-reduction budget for the loud path (clipper depth, leveller lift, transient gate) by genre class and target
   const bud = budgetFor(cls, lufs);
-  const clipMax = (light || dynCls === 'classical' ? 0 : (s.clipMaxOv ?? bud.clipMax) * (s.clipScale ?? 1)) * (clipped ? 0.5 : 1);
-  const d = { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: comp11 ? GLUE_RELEASE_11 : GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS,
+  // the transient shaper's lift must not go straight into the clipper (bench 2026-12-08: Punchy at -11 doubled the clipper depth,
+  // 2.7 -> 4.8 dB, and the flat-topped samples, 213 -> 564 per million): its budget shrinks by shapeDb / 12 (Punchy x 0.5)
+  const clipMax = (light || dynCls === 'classical' ? 0 : (s.clipMaxOv ?? bud.clipMax) * (s.clipScale ?? 1)) * (clipped ? 0.5 : 1) * (1 - shapeDb / 12);
+  const d = { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: comp11 ? GLUE_RELEASE_11 : GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS, shapeDb,
     lufs, tp: s.tp, monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
     limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: comp11 ? GLUE_SC_11 : 90, limSlow: comp11 ? LIM_SLOW_11 : null,
     clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6),
@@ -477,6 +488,43 @@ export const GLUE_RANGE = 3;
 export const LOW_NEED = 1.5;
 // PRO-03: limiter cap (dB on the loud peaks) for very dynamic mixes with "Any genre"
 export const DYN_LIM = 5;
+// Level-only rule v2 (bench 2026-12-08): a file within 1 LU of the target counts as finished only below this PLR (or see decide())
+export const AT_PLR = 12;
+// Transient shaper (2026-12-08; the bench prototype bx.punchDb reworked, deterministic and block-safe). Shaper dB = (punch -
+// SHAPE_FROM) x SHAPE_PER, at most SHAPE_MAX, times SHAPE_CLS of the class. Detector: the peak over the channels (linked), held as
+// a causal 10 ms sliding maximum (a steady tone down to 40 Hz then reads as a constant level - the prototype's raw-peak detector
+// modulated a steady 220 Hz sine by 0.9 dB), then a fast follower (0.5 ms attack / 10 ms release) over a slow one (40 / 120 ms).
+// While the fast one stands above the slow one - the first tens of ms of a hit - the gain is (fast/slow)^3, at most shapeDb;
+// sustained sound and decays get nothing. Tuned on 10 bench songs: transient index +1.1 dB at -11 against Balanced (prototype
+// +0.85), audible on 10 of 10 (prototype 3 of 6). The gain is smoothed with a 2 ms one-pole. Only + - * / and m.js; every state
+// (followers, gain, the sliding maximum's queue) is carried from block to block: bit-identical in the browser, Node and the
+// block renderer.
+export const SHAPE_FROM = 0.6, SHAPE_PER = 20, SHAPE_MAX = 8, SHAPE_CLS = { soft: 0.5, classical: 0, voice: 0 }, SHAPE_HOLD_MS = 10, SHAPE_SLOW_MS = 40;
+export function shapeS(ctx, CH, fs, db) {
+  const n = CH[0].n, BL = ctx.BL, gmax = mpow(10, db / 20), W = Math.max(1, Math.round(fs * SHAPE_HOLD_MS / 1000));
+  const fa = mexp(-1 / (fs * 0.0005)), fr = mexp(-1 / (fs * 0.010)), sa = mexp(-1 / (fs * SHAPE_SLOW_MS / 1000)), sr = mexp(-1 / (fs * 0.120)), cg = mexp(-1 / (fs * 0.002));
+  // monotonic queue of (position, value) for the sliding maximum over the last W samples, ring buffer of W + 1
+  const R = W + 1, qi = new Float64Array(R), qv = new Float64Array(R); let qh = 0, qn = 0;
+  let eF = 0, eS = 0, g = 1, mx = 1, sum = 0, pos = 0;
+  for (let s0 = 0; s0 < n; s0 += BL) {
+    const e0 = Math.min(n, s0 + BL), X = CH.map(Y => Y.read(s0, e0)), len = e0 - s0;
+    for (let i = 0; i < len; i++, pos++) {
+      let a = 0; for (const x of X) { const v = x[i] < 0 ? -x[i] : x[i]; if (v > a) a = v; }
+      while (qn && qv[(qh + qn - 1) % R] <= a) qn--;
+      qi[(qh + qn) % R] = pos; qv[(qh + qn) % R] = a; qn++;
+      while (qi[qh] <= pos - W) { qh = (qh + 1) % R; qn--; }
+      const h = qv[qh];
+      eF = h > eF ? fa * eF + (1 - fa) * h : fr * eF + (1 - fr) * h;
+      eS = h > eS ? sa * eS + (1 - sa) * h : sr * eS + (1 - sr) * h;
+      let want = 1;
+      if (eF > eS && eS > 1e-5) { const r = eF / eS, r3 = r * r * r; want = r3 < gmax ? r3 : gmax; }
+      g = cg * g + (1 - cg) * want; if (g > mx) mx = g; sum += g;
+      if (g > 1.0001) for (const x of X) x[i] *= g;
+    }
+    for (let c = 0; c < CH.length; c++) CH[c].write(s0, X[c]);
+  }
+  return { db, maxDb: Math.round(20 * mlog10(mx) * 100) / 100, avgDb: Math.round(20 * mlog10(sum / Math.max(1, n)) * 1000) / 1000 };
+}
 // Glue detector (PRO-02): RMS window and base release (ms; + (1 - punch) x 100 ms). Before 2026-12-03: 8 ms and 150 ms.
 export const GLUE_RMS_MS = 25, GLUE_RELEASE = 400;
 // PRO-02 second step (2026-12-04) at competitive targets (-12 ... -9.05 LUFS): a synthetic kick + pad probe showed where the
@@ -562,6 +610,8 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
     const range = Math.min(dec.glue + (dec.glueRange ?? GLUE_RANGE), dec.glueCap ?? Infinity);
     comp = { ...compressS(ctx, ch, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: dec.attackMs, releaseMs: dec.releaseMs, rmsMs: dec.glueRmsMs ?? 8, scHz: dec.scHz, scOffsetDb, maxGr: range }), threshold, range };
   }
+  // 2b) transient shaper (Punchy, "More punch"; 2026-12-08): see shapeS
+  const shape = dec.shapeDb > 0.05 ? shapeS(ctx, ch, fs, dec.shapeDb) : null;
   // ---- planning model of the final limiter (2026-11-30) ----
   // One pass gives the exact 100 ms hop energies (as hopEnergies), the P99.9 of 10 ms sample peaks and a decimated copy
   // (per D = 64 samples: peak over the channels incl. the half-sample point, and K-weighted energy). modelNeed() runs the real limiter on the
@@ -983,7 +1033,7 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
   const missDb = Lout - dec.lufs;
   const smOut = smRef !== null && widthFix ? sideMidDbS(ctx, out) - smRef : smDrift;
   for (const X of ch) X.free(); P0.free(); scratch.free(); if (scratch2) scratch2.free();
-  return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
+  return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, shape, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
     gainCapped: capped && g >= gMax * 0.999, lufsOut: Lout, missDb, iters, tpOut: toDb(tpOut), ceilingDb: toDb(ceiling), bestClean: capped ? Lout : null,
     widthFix, smDrift, smOut, limSlow: slowKept, stdLufs } };
 }

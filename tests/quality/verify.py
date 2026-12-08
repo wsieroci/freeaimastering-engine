@@ -98,7 +98,7 @@ check('balanced', mx <= 3.0, f'balanced mix changed by {mx:.2f} dB')
 # 3b) reference mastering. Since 2026-12-01 (musician score M1) a reference sets the tone only by default (60 %) and the
 # chosen target stays; "Also match its loudness" at 100 % is the old full match. Both are checked.
 op0 = os.path.join(OUT, 'muddy_ref_tone.wav')
-subprocess.run([NODE, os.path.join(ROOT, 'tests/cli.mjs'), os.path.join(AUD, 'muddy.wav'), op0, 'balanced', 'auto', '', '24', os.path.join(AUD, 'reference.wav')], capture_output=True, text=True, check=True)
+j0 = json.loads(subprocess.run([NODE, os.path.join(ROOT, 'tests/cli.mjs'), os.path.join(AUD, 'muddy.wav'), op0, 'balanced', 'auto', '', '24', os.path.join(AUD, 'reference.wav')], capture_output=True, text=True, check=True).stdout)
 op = os.path.join(OUT, 'muddy_ref.wav')
 j = json.loads(subprocess.run([NODE, os.path.join(ROOT, 'tests/cli.mjs'), os.path.join(AUD, 'muddy.wav'), op, 'balanced', 'auto', '', '24', os.path.join(AUD, 'reference.wav'), '{"refLoud": true, "refStrength": 1}'], capture_output=True, text=True, check=True).stdout)
 rb, _ = aligned(load(os.path.join(AUD, 'reference.wav'))[0], 48000); ib, _ = aligned(load(os.path.join(AUD, 'muddy.wav'))[0], 48000)
@@ -110,9 +110,9 @@ print(f'\nREFERENCE  tonal distance to reference {d_in:.2f} -> {d_out:.2f} dB RM
 res['reference'] = dict(dist_in=d_in, dist_out=d_out, lufs_ref=Lr, lufs_out=Lo, tp_out=To)
 check('reference', d_out < d_in * 0.75 and abs(Lo - Lr) < 0.3 and To <= -1.0, 'reference match')
 x0, _ = load(op0); o0, _ = aligned(x0, 48000); d_tone, L0 = float(np.sqrt(np.mean((o0 - rb)[sel] ** 2))), lufs(x0, 48000)
-print(f'REFERENCE (tone only, 60 %)  tonal distance {d_in:.2f} -> {d_tone:.2f} dB RMS; loudness {L0:.2f} LUFS (target -14)')
+print(f'REFERENCE (tone only, 60 %)  tonal distance {d_in:.2f} -> {d_tone:.2f} dB RMS; loudness {L0:.2f} LUFS (target {j0["target"]}: the default target stays)')
 res['reference_tone'] = dict(dist_out=d_tone, lufs_out=L0)
-check('reference_tone', d_tone < d_in * 0.85 and d_tone >= d_out - 0.05 and abs(L0 + 14) < 0.3, 'reference tone-only')
+check('reference_tone', d_tone < d_in * 0.85 and d_tone >= d_out - 0.05 and abs(L0 - j0['target']) < 0.3, 'reference tone-only')
 print('WIDE BASS  mono low end applied automatically:', res_by['widebass_balanced_auto_def']['mono'])
 check('widebass', res_by['widebass_balanced_auto_def']['mono'] is True, 'mono bass not applied')
 # 4) determinism: same input twice -> identical bytes

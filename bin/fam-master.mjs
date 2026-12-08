@@ -28,7 +28,7 @@ import { buildReport } from '../dsp/report.js';
 import { findSilence, trimDefault, trimRegion } from '../dsp/edit.js';
 import { mpow } from '../dsp/m.js';
 
-const USAGE = 'usage: fam-master in.wav out.wav [--target -14] [--style balanced] [--genre auto] [--ceiling auto|spotify|-2] [--bits 24] [--trim auto|on|off] [--fade-in 0] [--fade-out 0] [--mono auto|on|off] [--multiband] [--recall fam1.…] [--post-gain dB[,dB]] [--limiter standard|clean] [--stage eq=0.5,glue=2,clip=off,lim=3,...] [--blocks] [--scratch dir] [--report] [--quiet]';
+const USAGE = 'usage: fam-master in.wav out.wav [--target -11] [--style balanced] [--genre auto] [--ceiling auto|spotify|-2] [--bits 24] [--trim auto|on|off] [--fade-in 0] [--fade-out 0] [--mono auto|on|off] [--multiband] [--recall fam1.…] [--post-gain dB[,dB]] [--limiter standard|clean] [--stage eq=0.5,glue=2,clip=off,lim=3,...] [--blocks] [--scratch dir] [--report] [--quiet]';
 const args = process.argv.slice(2), pos = [], opt = {};
 for (let i = 0; i < args.length; i++) {
   const a = args[i];

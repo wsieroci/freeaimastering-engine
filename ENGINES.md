@@ -11,4 +11,5 @@ To repeat a master exactly with an older engine: find its hash below, `git check
 | `eb60754817aa` | v2026.12.4-2, v2026.12.5 |
 | `26410e428ae6` | v2026.12.5-2 |
 | `f58bbbcc6df7` | v2026.12.6 |
-| `268fea9d8a71` | v2026.12.8, v2026.12.8 |
+| `268fea9d8a71` | v2026.12.8 |
+| `2df1e06f180a` | v2026.12.8-2 |

@@ -22,17 +22,17 @@ export const TARGETS = {
 // maxLimGr: most limiting allowed on the loud peaks (99.9th percentile); any single peak gets at most maxLimGr + 3 dB.
 // limRelease: fast release of the limiter (ms); a hold and a slow 600 ms envelope sit under it (dynamics.js limiterGain).
 export const STYLES = {
-  balanced: { name: 'Balanced', warmth: 0, brightness: 0, punch: 0.5, width: 0.5, target: 'streaming', glue: 1.5, ratio: 2, eqStrength: 0.6, limRelease: 80, maxLimGr: 5 },
-  warm: { name: 'Warm', warmth: 0.6, brightness: -0.3, punch: 0.4, width: 0.5, target: 'streaming', glue: 1.8, ratio: 2, eqStrength: 0.55, limRelease: 100, maxLimGr: 5 },
-  bright: { name: 'Bright', warmth: -0.2, brightness: 0.6, punch: 0.5, width: 0.55, target: 'streaming', glue: 1.5, ratio: 2, eqStrength: 0.6, limRelease: 80, maxLimGr: 5 },
-  punchy: { name: 'Punchy', warmth: 0.2, brightness: 0.25, punch: 0.9, width: 0.5, target: 'streaming', glue: 2.5, ratio: 2.5, eqStrength: 0.6, limRelease: 70, maxLimGr: 5 },
+  balanced: { name: 'Balanced', warmth: 0, brightness: 0, punch: 0.5, width: 0.5, target: 'competitive', glue: 1.5, ratio: 2, eqStrength: 0.6, limRelease: 80, maxLimGr: 5 },
+  warm: { name: 'Warm', warmth: 0.6, brightness: -0.3, punch: 0.4, width: 0.5, target: 'competitive', glue: 1.8, ratio: 2, eqStrength: 0.55, limRelease: 100, maxLimGr: 5 },
+  bright: { name: 'Bright', warmth: -0.2, brightness: 1.0, punch: 0.5, width: 0.55, target: 'competitive', glue: 1.5, ratio: 2, eqStrength: 0.6, limRelease: 80, maxLimGr: 5 },
+  punchy: { name: 'Punchy', warmth: 0.2, brightness: 0.25, punch: 0.9, width: 0.5, target: 'competitive', glue: 2.5, ratio: 2.5, eqStrength: 0.6, limRelease: 70, maxLimGr: 5 },
   loud: { name: 'Loud', warmth: 0.1, brightness: 0.2, punch: 0.6, width: 0.5, target: 'loud', glue: 2.5, ratio: 3, eqStrength: 0.6, limRelease: 60, maxLimGr: 9, monoBass: true, clipScale: 1 },
   gentle: { name: 'Gentle', warmth: 0.1, brightness: 0, punch: 0.3, width: 0.5, target: 'apple', glue: 0.8, ratio: 1.5, eqStrength: 0.4, limRelease: 140, maxLimGr: 3, clipScale: 0.6 },
   // Transparent – loudness only (pro review PRO-07, 2026-12-03): for a mix engineer who wants a loud reference for a client
   // without any change to the mix's tone. No EQ, no clean-up high-pass, no glue, no fast compressor, no leveller, no low
   // band, no bass/air shelves, no stereo change; only gain, the transient clipper (60 % of the usual budget) and the
   // true-peak limiter.
-  transparent: { name: 'Transparent', warmth: 0, brightness: 0, punch: 0.5, width: 0.5, target: 'streaming', glue: 0, ratio: 2, eqStrength: 0, limRelease: 80, maxLimGr: 5, monoBass: false, clipScale: 0.6, transparent: true },
+  transparent: { name: 'Transparent', warmth: 0, brightness: 0, punch: 0.5, width: 0.5, target: 'competitive', glue: 0, ratio: 2, eqStrength: 0, limRelease: 80, maxLimGr: 5, monoBass: false, clipScale: 0.6, transparent: true },
 };
 
 // Genres: which measured profile to aim at plus a few behaviour rules.
@@ -66,18 +66,23 @@ export function budgetFor(cls, lufs) {
 // -14) is kept with the beat-driven genres. FMA's trap-tagged uploads are quieter (median -18.0, n = 41, mostly beat
 // demos) – trap follows hip hop. Folk -13.3, jazz -14.8, spoken -14.8 and classical -18.6 stay at -14 / -16. Change a genre's `target` here. (No other service's output or measurement is used to set any value
 // in this engine – tests/guard.test.mjs fails if engine code or tests read the shoot-out data.)
+// 2026-12-08 (owner decision, QUALITY_BENCH_FABLE_2026-12-08 §6.4): EVERY music genre and the Balanced / Warm / Bright / Punchy /
+// Transparent styles default to Competitive -11 LUFS. At -14 with level-matched A/B a well-balanced mix changed too little to
+// hear (8 of 10 rock mixes); the released masters of the same songs sit at -7 ... -13 LUFS (median -10.1). -14 (Spotify),
+// -16 (Apple) and -9 stay as explicit choices; the Podcast / voice preset keeps its -16 voice target and the Gentle (-16) and
+// Loud (-9) styles their own. A genre may still set `target` to override the style default.
 export const GENRES = {
   auto: { name: 'Any genre', profile: 'all', hp: 25, mono: 'phase', cls: 'any' },
-  hiphop: { name: 'Hip hop / rap', profile: 'hiphop', hp: 22, mono: 'eager', target: 'competitive', cls: 'drums' },
-  trap: { name: 'Trap', profile: 'trap', hp: 20, mono: 'eager', target: 'competitive', cls: 'drums' },
-  edm: { name: 'EDM / electronic', profile: 'edm', hp: 20, mono: 'eager', target: 'competitive', cls: 'drums' },
-  pop: { name: 'Pop', profile: 'pop', hp: 25, mono: 'phase', target: 'competitive', cls: 'drums' },
-  rock: { name: 'Rock / band', profile: 'rock', hp: 28, mono: 'phase', target: 'competitive', cls: 'drums' },
-  metal: { name: 'Metal', profile: 'metal', hp: 30, mono: 'phase', glueScale: 0.6, target: 'competitive', cls: 'drums' },
+  hiphop: { name: 'Hip hop / rap', profile: 'hiphop', hp: 22, mono: 'eager', cls: 'drums' },
+  trap: { name: 'Trap', profile: 'trap', hp: 20, mono: 'eager', cls: 'drums' },
+  edm: { name: 'EDM / electronic', profile: 'edm', hp: 20, mono: 'eager', cls: 'drums' },
+  pop: { name: 'Pop', profile: 'pop', hp: 25, mono: 'phase', cls: 'drums' },
+  rock: { name: 'Rock / band', profile: 'rock', hp: 28, mono: 'phase', cls: 'drums' },
+  metal: { name: 'Metal', profile: 'metal', hp: 30, mono: 'phase', glueScale: 0.6, cls: 'drums' },
   acoustic: { name: 'Acoustic / folk / singer-songwriter', profile: 'folk', hp: 30, mono: 'phase', eqScale: 0.75, glueScale: 0.6, cls: 'soft' },
   lofi: { name: 'Lo-fi', profile: 'lofi', hp: 30, mono: 'phase', brightCap: 0, eqScale: 0.8, cls: 'drums' },
   jazz: { name: 'Jazz', profile: 'jazz', hp: 25, mono: 'phase', eqScale: 0.6, glueScale: 0.4, cls: 'soft' },
-  classical: { name: 'Classical / solo piano', profile: 'classical', hp: 20, mono: 'phase', eqScale: 0.5, glueScale: 0, target: 'apple', maxLimGr: 3, cls: 'classical' },
+  classical: { name: 'Classical / solo piano', profile: 'classical', hp: 20, mono: 'phase', eqScale: 0.5, glueScale: 0, maxLimGr: 3, cls: 'classical' },
   podcast: { name: 'Podcast / voice', profile: 'spoken', hp: 70, mono: 'phase', voice: true, cls: 'voice' },
 };
 
@@ -93,7 +98,7 @@ export function targetCurve(genre) { return targetProfile(genre).med; }
 export function resolveSettings(style = 'balanced', genre = 'auto', over = {}) {
   const s = { ...(STYLES[style] || STYLES.balanced) };
   const g = GENRES[genre] || GENRES.auto;
-  const tk = over.target || (g.voice ? 'podcast' : (s.target === 'streaming' && g.target) ? g.target : s.target);
+  const tk = over.target || (g.voice ? 'podcast' : (s.target === 'competitive' && g.target) ? g.target : s.target);
   const t = TARGETS[tk] || TARGETS.streaming;
   const r = {
     style, genre, warmth: s.warmth, brightness: s.brightness, punch: s.punch, width: s.width,

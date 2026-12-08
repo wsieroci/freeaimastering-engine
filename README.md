@@ -5,7 +5,7 @@ here with a command-line tool. Rule-based DSP (an expert system, no machine lear
 EQ toward tonal ranges measured from released tracks, glue and fast compression, a transient clipper, a look-ahead
 true-peak limiter, and a report of every decision. Pure JavaScript ES modules, no dependencies, MIT licence.
 
-Version 2026.12.8 · engine sha256 `268fea9d8a71` (the hash the website prints in its
+Version 2026.12.8-2 · engine sha256 `2df1e06f180a` (the hash the website prints in its
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec) – same number = same engine).
 
 ## The website
@@ -14,9 +14,9 @@ Version 2026.12.8 · engine sha256 `268fea9d8a71` (the hash the website prints i
 tier, and the song is never uploaded (0 uploads, 0 third-party requests). In: WAV, AIFF, FLAC, MP3, M4A. Out: WAV or FLAC
 (16-bit dithered, 24-bit, 32-bit float), MP3 320 kbps or V0, AAC/Opus where the browser has the encoder. Level-matched
 before/after, a report of every stage, versions, release files for distributors, album and batch mastering.
-Loudness presets: Streaming -14, Competitive -11, Club -9, Apple Music -16 LUFS. Defaults: -11 for hip hop, trap, EDM,
-pop, rock and metal, -14 for other genres; with "Any genre" the studio starts a file that is already louder than -13 LUFS
-at -11 (the command line below keeps -14 unless you pass `--target`; recall strings from the studio always carry the target).
+Loudness presets: Streaming -14, Competitive -11, Club -9, Apple Music -16 LUFS. Default since v2026.12.8-2: -11 for every
+genre and style (Gentle -16, Loud -9, Podcast / voice -16), in the studio and on the command line; before it, -14 for most
+genres. Recall strings from the studio always carry the target.
 
 ## Command line
 
@@ -24,8 +24,8 @@ Node 18 or newer, nothing to install:
 
 ```
 git clone https://github.com/wsieroci/freeaimastering-engine.git && cd freeaimastering-engine
-node bin/fam-master.mjs mix.wav master.wav                        # Balanced, any genre, -14 LUFS, Auto ceiling -1 dBTP
-node bin/fam-master.mjs mix.wav master.wav --genre hiphop          # the genre's default loudness (-11 LUFS for beat genres)
+node bin/fam-master.mjs mix.wav master.wav                        # Balanced, any genre, -11 LUFS, Auto ceiling -1 dBTP
+node bin/fam-master.mjs mix.wav master.wav --target -14            # Spotify's level (Streaming)
 node bin/fam-master.mjs mix.wav master.wav --target -11 --style punchy --ceiling -2 --bits 24 --report
 node bin/fam-master.mjs mix.wav master.wav --recall fam1.eyJ...    # the studio's recall string: identical settings
 ```
@@ -83,7 +83,7 @@ node tests/quality/pro_probes.mjs out/probes && .venv/bin/python tests/quality/p
 The full 64-song gate of the website (real songs from the Free Music Archive; results in the
 [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec)) is in `quality/real/` – the song list with
 licences, a script that fetches the songs from the FMA dataset (the audio is not redistributed here), the gate scripts and the
-summary of our latest run: see `quality/real/README.md` ("Reproduce our numbers"). Last gate on this engine: -14 LUFS 55/64, genre default 56/64,
+summary of our latest run: see `quality/real/README.md` ("Reproduce our numbers"). Last gate on this engine: -14 LUFS 55/64, genre default 47/64,
 -11 46/64, -9 41/64 within 0.5 LU; 0 true-peak overs (16x).
 
 ## Documentation
