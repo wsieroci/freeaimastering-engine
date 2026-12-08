@@ -28,7 +28,7 @@
 | After opus128: median / max dBTP; > -1 / > 0 | -0.62 / 0.56; 59 / 5 | -0.41 / 2.57; 58 / 12 | -0.26 / 2.57; 64 / 18 | -0.13 / 1.72; 64 / 28 |
 | Auto control: lowered / AAC max / MP3 max / hits after | - | - | 5 / -0.51 / -0.53 / 44 | 7 / -0.51 / -0.5 / 39 |
 | Real pumping 2.5-7 kHz median / max; >3 / >6 | 1.5 / 9.14; 6 / 1 | - | 2.53 / 9.48; 11 / 5 | 5.74 / 16; 29 / 16 |
-| Render time, ms per song-minute (median) | 2185.37 | 2159.68 | 2480.57 | 2743.78 |
+| Render time, ms per song-minute (median) | 2466.19 | 2415.02 | 2893.75 | 3195.81 |
 sp14 {"n": 64, "dL_maxabs": 4.07, "stages_on": 3, "lim_max": 5.72, "eq_max": 3.39, "null_worst": -8.9, "null_med": -67.2, "atTarget": 57, "fails": [33469, 116096, 120044, 141444, 152648, 154303]}
 spdef {"n": 64, "dL_maxabs": 2, "stages_on": 0, "lim_max": 5.1, "eq_max": 1.03, "null_worst": -19.9, "null_med": -67.8, "atTarget": 57, "fails": [33469, 95663, 123997, 141444]}
 tr14 {"n": 64, "hits": 54, "maxband_max": 3.45, "maxband_gt03": 40, "null_lowplr_n": 0, "null_lowplr_worst": null, "other_stages": 0, "overs_engine": 0}

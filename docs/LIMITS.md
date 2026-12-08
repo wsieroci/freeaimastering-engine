@@ -7,7 +7,7 @@ engineering targets, not a standard; listening decides in the end. How to re-run
 The table below is generated from the gate summary that ships in `quality/real/last_gate/` (`tools/limits_table.py`).
 
 <!-- gate:begin -->
-Numbers from the gate run on engine sha256 `26410e428ae6` (64 songs).
+Numbers from the gate run on engine sha256 `268fea9d8a71` (64 songs).
 
 | Measure | Target (ours, not a norm) | Any genre −14 | Genre default | Competitive −11 | Loud −9 | In words |
 |---|---|---|---|---|---|---|
