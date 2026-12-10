@@ -2,7 +2,22 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.8-2 (2026-12-08) – engine sha256 2df1e06f180a
+## 2026.12.10 (2026-12-10) – engine sha256 ba733640002d
+
+- “Less punch” no longer makes the master louder: it keeps the loudness target and puts the true-peak ceiling 1 dB lower, so the limiter rounds the peaks at the same loudness (8 test songs: was +0.3 to +1.7 LU louder, now within 0.2 LU of the master before, crest up to 1.2 dB lower; where a lower ceiling would cost loudness it is held back). “More punch” now reports the attack lift measured in the master, or that nothing changed. Every other master is unchanged: every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-10
+
+- “More punch” keeps the loudness: when lifting the attacks would leave the master more than 0.3 LU under its target (it was 1–3 LU on dense mixes), the lift is reduced to a third, then off – the slower compressor attack stays. Three test songs: −14.6 → −11.2, −14.1 → −11.0, −11.4 → −11.0 LUFS. Every other master is unchanged: every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-09
+
+- Three-band compression (Advanced) keeps the tonal balance: each band gets back what it lost beyond the common loss, and a fine EQ undoes what is left – on 16 test songs no third-octave band ends more than 1 dB from the one-compressor master (before: 4 songs, up to 2.65 dB off; an acoustic song lost 2.2 dB above 6 kHz). Reference matching above the default 60 % may go further: the EQ limits grow evenly to 8 dB boost / 10 dB cut at 100 % (60 % and below are unchanged), so at 100 % the tone gap to the reference closed about 20–30 % more (rock to a techno reference 4.17 → 3.30 dB). Masters without these settings are unchanged: every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-08
 
 - Changes you can hear: the default loudness is now −11 LUFS for every genre (−14 Spotify, −16 Apple and −9 are one click) – at −14 a well-mixed song often changed too little to hear: with level-matched A/B on 85 songs, songs with an audible change went from 69 to 84 (10 well-mixed rock songs: 2 → 10). One tap of Warmer is now +2.0 dB, Brighter / Darker 1.5 dB (audible on 82 and 75 of 85 songs, before 1 and 0); the Bright style +2.5 dB. Punchy and “More punch” now drive a transient shaper that lifts the first milliseconds of each hit (Punchy up to 6 dB; audible on 64 of 85 songs, before 1; one “More punch” tap 58, before 0), with half the clipper so the lifted hits are not clipped flat again – Punchy masters at −11 often end at their best clean level, about 1 LU quieter. A mix that only happens to sit near the target loudness (peak-to-loudness ratio 12 dB or more) now gets the full chain instead of level only. 0 true-peak overs.
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
@@ -29,7 +44,7 @@ The date is the day the engine was measured on the 64-song quality gate (31 tuni
 
 ## 2026-12-04
 
-- Pro round 3: long files – up to 3 hours instead of 20 minutes – are mastered in blocks from the browser’s private storage on your device (block renderer; same engine, output identical sample for sample); a 60-minute 48 kHz stereo file took 2.3 min with 0.78 GB of tab memory. Sound unchanged.
+- Pro round 3: long files – up to 2 hours instead of 20 minutes – are mastered in blocks from the browser’s private storage on your device (block renderer; same engine, output identical sample for sample); a 60-minute 48 kHz stereo file took 2.3 min with 0.78 GB of tab memory. Sound unchanged.
 - Real songs on target: −14 56/64 · −11 47/64 · −9 43/64 · 0 true-peak overs
 
 ## 2026-12-03

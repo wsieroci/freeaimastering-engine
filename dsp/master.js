@@ -4,7 +4,7 @@ import { biquad, biquadDb, applyCascadeS, lowpassZPS, filtfiltS } from './filter
 import { measureLoudnessS, hopEnergies, hopEnergiesS, integratedFromHops, shortTermFromHops, lraFromShortTerm, kEnergyS, hopEnergiesGained, hopEnergiesGainedS, kWeighting } from './loudness.js';
 import { peakEnvelopeS, truePeak, truePeakS, truePeakNearS, toDb } from './truepeak.js';
 import { analyseSpectrumS, levelStatsS, waveformPeaks, clipStatsS, BANDS } from './analysis.js';
-import { autoThresholdS, compressS, limiterGain, limiterGainS, softClipS, scOffsetS, releaseBuffers, deEssS } from './dynamics.js';
+import { autoThresholdS, compressS, limiterGain, limiterGainS, softClipS, scOffsetS, releaseBuffers, deEssS, percentile } from './dynamics.js';
 import { memCtx, asArr, wholeOf } from './arr.js';
 import { targetProfile, GENRES, budgetFor } from './presets.js';
 import { applyFadesS } from './edit.js';
@@ -322,7 +322,7 @@ export function decide(an, s, ref) {
   if (ref && eqK > 0) {   // also on the level-only paths (at target / limited below): a loaded reference is never ignored (bench 2026-12-08)
     // the normal master's corrective EQ for this song (exactly the no-reference path below), then the straight line toward the reference
     const s0 = Object.assign({}, s, { refLoud: false, refStrength: undefined }), dN = decide(an, s0, null);
-    refFit = refMatch(an, ref, dN.corrective, refK * eqK, fs, minF);
+    refFit = refMatch(an, ref, dN.corrective, refK * eqK, fs, minF, refCapsFor(refK * eqK));
     corrective = refFit.filters;
   }
   // bass-to-mid tilt of the corrective EQ (63-100 Hz against the median of 250 Hz-2 kHz) is capped at -2.5 dB: on
@@ -392,11 +392,14 @@ export function decide(an, s, ref) {
   // the transient shaper's lift must not go straight into the clipper (bench 2026-12-08: Punchy at -11 doubled the clipper depth,
   // 2.7 -> 4.8 dB, and the flat-topped samples, 213 -> 564 per million): its budget shrinks by shapeDb / 12 (Punchy x 0.5)
   const clipMax = (light || dynCls === 'classical' ? 0 : (s.clipMaxOv ?? bud.clipMax) * (s.clipScale ?? 1)) * (clipped ? 0.5 : 1) * (1 - shapeDb / 12);
+  // E2E r4 D (2026-12-10): "Less punch" (ask.js s.soften, dB) keeps the loudness target and puts the true-peak ceiling that much lower: the
+  // limiter rounds the peaks by as much more at the same loudness (crest down, never louder). 0 = unchanged; masterTakeS keeps the level.
+  const softDb = clamp(+s.soften || 0, 0, SOFT_MAX);
   const d = { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: comp11 ? GLUE_RELEASE_11 : GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS, shapeDb,
-    lufs, tp: s.tp, monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
+    lufs, tp: softDb ? s.tp - softDb : s.tp, ...(softDb ? { softDb } : {}), monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
     limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: comp11 ? GLUE_SC_11 : 90, limSlow: comp11 ? LIM_SLOW_11 : null,
     clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6),
-    refLoud: refL, refStrength: ref ? refK : null, refFit: refFit ? { reach: refFit.reach, gap0: refFit.gap0, gapN: refFit.gapN, gapF: refFit.gapF, gap1: refFit.gap1 } : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? REF_CAPS : null, eqCaps: ref && refK * eqK > 0 ? REF_CAPS : PROFILE_CAPS };
+    refLoud: refL, refStrength: ref ? refK : null, refFit: refFit ? { reach: refFit.reach, gap0: refFit.gap0, gapN: refFit.gapN, gapF: refFit.gapF, gap1: refFit.gap1 } : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? refCapsFor(refK * eqK) : null, eqCaps: ref && refK * eqK > 0 ? refCapsFor(refK * eqK) : PROFILE_CAPS };
   return applyStage(applyClean(d, s), stg, eqK);
 }
 // R9-20: the stage limits on top of the decisions (nothing changes for an empty object)
@@ -446,6 +449,11 @@ export function refFromCurve(c) {
 }
 // EQ caps the report states (dB): profile correction and reference matching
 export const PROFILE_CAPS = { cut: 3.5, boost: 2.5 }, REF_CAPS = { cut: 5, boost: 4 };
+// steps audit 2026-12-09 (wip): "How closely" above 60 % may also go further than the 60 % caps – a straight line from REF_CAPS at 60 %
+// (and below: those amounts stay bit-identical) to REF_CAPS_MAX at 100 %. The guard (no band further from the reference than the normal
+// master leaves it) is unchanged. rock<-techno at 100 %: tone gap 4.17 -> 3.30 dB, acoustic<-jazz 6.12 -> 4.83 dB (engine bands).
+export const REF_CAPS_MAX = { cut: 10, boost: 8 };
+export function refCapsFor(k) { const t = clamp((k - 0.6) / 0.4, 0, 1); return t > 0 ? { cut: REF_CAPS.cut + t * (REF_CAPS_MAX.cut - REF_CAPS.cut), boost: REF_CAPS.boost + t * (REF_CAPS_MAX.boost - REF_CAPS.boost) } : REF_CAPS; }
 
 // Bass-to-mid tilt of an EQ (dB): mean response at 63/80/100 Hz minus the median response from 250 Hz to 2 kHz.
 export function bassTilt(filters, fs) {
@@ -499,6 +507,7 @@ export const AT_PLR = 12;
 // +0.85), audible on 10 of 10 (prototype 3 of 6). The gain is smoothed with a 2 ms one-pole. Only + - * / and m.js; every state
 // (followers, gain, the sliding maximum's queue) is carried from block to block: bit-identical in the browser, Node and the
 // block renderer.
+export const SOFT_MAX = 3;   // "Less punch": at most 3 dB lower ceiling (1 dB per request)
 export const SHAPE_FROM = 0.6, SHAPE_PER = 20, SHAPE_MAX = 8, SHAPE_CLS = { soft: 0.5, classical: 0, voice: 0 }, SHAPE_HOLD_MS = 10, SHAPE_SLOW_MS = 40;
 export function shapeS(ctx, CH, fs, db) {
   const n = CH[0].n, BL = ctx.BL, gmax = mpow(10, db / 20), W = Math.max(1, Math.round(fs * SHAPE_HOLD_MS / 1000));
@@ -1128,15 +1137,33 @@ export function levellerS(ctx, CH, fs, hops, needDb, maxDb, ratio = 0.75) {
 
 function multibandS(ctx, CH, fs, dec) {
   const nc = CH.length, n = CH[0].n, BL = ctx.BL, each = fn => { for (let s = 0; s < n; s += BL) fn(s, Math.min(n, s + BL)); };
+  const spIn = analyseSpectrumS(ctx, CH, fs, 300).bands;   // steps audit 2026-12-09 (wip): the tone the three bands must keep
   const lows = CH.map(X => lowpassZPS(ctx, X, fs, 150));
   const rest = CH.map((X, c) => { const Rr = ctx.alloc(n); each((a, b) => { const x = X.read(a, b), lo = lows[c].read(a, b), r = Rr.buf(a, b); for (let i = 0; i < b - a; i++) r[i] = x[i] - lo[i]; Rr.write(a, r); }); return Rr; });
   const mids = rest.map(X => lowpassZPS(ctx, X, fs, 3000));
   const highs = rest.map((X, c) => { each((a, b) => { const x = X.read(a, b), m = mids[c].read(a, b); for (let i = 0; i < b - a; i++) x[i] -= m[i]; X.write(a, x); }); return X; });
   const cfg = [[lows, 1.15, 20, 220], [mids, 1, 12, 160], [highs, 0.9, 5, 100]];
+  // steps audit 2026-12-09 (wip, AUDIT_FABLE_STEPS fix 13): the three compressors take different amounts off their bands (the top band
+  // most on bright mixes: -2 dB at 6-16 kHz against the glue master), which is a tone change nobody asked for. Each band gets back what it
+  // lost beyond the bands' common loss (energy before / after, over the whole song), so the long-term tonal balance stays the mix's and
+  // only the dynamics of each band change; the loudness stage after it sets the level as before.
+  const en = B => B.reduce((s, X) => { let e = 0; each((a, b) => { const x = X.read(a, b); for (let i = 0; i < b - a; i++) e += x[i] * x[i]; }); return s + e; }, 0);
+  const e0 = [lows, mids, highs].map(en);
   const bands = cfg.map(([b, k, att, rel]) => { const { threshold } = autoThresholdS(ctx, b, fs, dec.glue * k, dec.ratio); return compressS(ctx, b, fs, { threshold, ratio: dec.ratio, knee: 6, attackMs: att + dec.attackMs * 0.3, releaseMs: rel }); });
-  for (let c = 0; c < nc; c++) { const X = CH[c]; each((a, b) => { const x = X.buf(a, b), l = lows[c].read(a, b), m = mids[c].read(a, b), h = highs[c].read(a, b); for (let i = 0; i < b - a; i++) x[i] = l[i] + m[i] + h[i]; X.write(a, x); }); }
+  const e1 = [lows, mids, highs].map(en), E0 = e0[0] + e0[1] + e0[2], E1 = e1[0] + e1[1] + e1[2];
+  const mk = e0.map((v, i) => (v > 0 && e1[i] > 0 && E1 > 0 ? Math.min(mpow(10, 6 / 20), Math.sqrt((v / e1[i]) / (E0 / E1))) : 1));
+  for (let c = 0; c < nc; c++) { const X = CH[c]; each((a, b) => { const x = X.buf(a, b), l = lows[c].read(a, b), m = mids[c].read(a, b), h = highs[c].read(a, b); for (let i = 0; i < b - a; i++) x[i] = mk[0] * l[i] + mk[1] * m[i] + mk[2] * h[i]; X.write(a, x); }); }
   for (const A of [...lows, ...mids, ...highs]) A.free();
-  return { avgGr: bands.reduce((s, b) => s + b.avgGr, 0) / 3, maxGr: Math.max(...bands.map(b => b.maxGr)), bands };
+  // what is left inside the bands (the top band ducks the hi-hats at 6-8 kHz more than its 3-4 kHz part): the measured change of the
+  // 1/3-octave balance (level-aligned on 100 Hz-8 kHz, as bassLoss) is undone with the reference fit's bank (a bell every third of an octave), at most 3 dB, only where a
+  // band moved more than 0.5 dB
+  const spOut = analyseSpectrumS(ctx, CH, fs, 300).bands, dv = [];
+  for (let b = 0; b < BANDS.length; b++) if (BANDS[b] >= 100 && BANDS[b] <= 8000 && spIn[b] > -100) dv.push(spOut[b] - spIn[b]);
+  dv.sort((x, y) => x - y); const off = dv.length ? dv[dv.length >> 1] : 0;
+  const want = BANDS.map((f, b) => (spIn[b] > -90 && f >= 40 && f <= 16000 ? -(spOut[b] - spIn[b] - off) : 0));
+  let tilt = null;
+  if (want.some(v => Math.abs(v) > 0.5)) { tilt = fitW(want, want.map((v, b) => (spIn[b] > -90 && BANDS[b] >= 40 && BANDS[b] <= 16000 ? 1 : 0)), fs, { cut: 3, boost: 3 }, 0.5).filter(q => Math.abs(q.gain) >= 0.2); if (tilt.length) for (const X of CH) applyCascadeS(ctx, X, tilt.map(q => biquad(q.type, fs, q.fc, q.gain, q.Q))); }
+  return { tiltEq: tilt, avgGr: bands.reduce((s, b) => s + b.avgGr, 0) / 3, maxGr: Math.max(...bands.map(b => b.maxGr)), bands, makeupDb: mk.map(v => Math.round(2000 * Math.log10(v)) / 100) };
 }
 
 // visit the hops [i, i + h) from 0 (the last one shorter) with views of the arrays that cover whole hops; cb(views, offset, len)
@@ -1154,7 +1181,27 @@ export function analyseResult(r, fs, before) { return analyseResultS(memCtx(), {
 export function analyseResultS(ctx, r, fs, before) {
   const st = shortTermFromHops(r.hops);
   return { fs, channels: r.channels.length, seconds: before.seconds, lufs: integratedFromHops(r.hops, fs), lra: lraFromShortTerm(st), stMax: Math.max(...st),
-    tpDb: toDb(r.tpLin), ...(({ peak, ...ls }) => ls)(levelStatsS(ctx, r.channels)), spectrum: r.spectrum || analyseSpectrumS(ctx, r.channels, fs), shortTerm: st };
+    tpDb: toDb(r.tpLin), ...(({ peak, ...ls }) => ls)(levelStatsS(ctx, r.channels)), spectrum: r.spectrum || analyseSpectrumS(ctx, r.channels, fs), shortTerm: st, atk: attackIndexS(ctx, r.channels, fs) };
+}
+// E2E r4 D (2026-12-10): attack index of a master = P95 over the 10 ms blocks louder than -40 dBFS of (10 ms peak - the 200 ms RMS
+// around it), dB. The studio compares it with the master before a "More punch" request and says the measured lift (or "no change")
+// instead of the shaper's planned dB. Reads the result only; the audio is not touched.
+export function attackIndexS(ctx, CH, fs) {
+  const n = CH[0].n, h = Math.max(1, Math.round(fs * 0.01)), nb = Math.floor(n / h);
+  if (nb < 20) return null;
+  const pk = new Float64Array(nb), ms = new Float64Array(nb);
+  for (const X of CH) for (let b0 = 0; b0 < nb; b0 += 1000) {
+    const b1 = Math.min(nb, b0 + 1000), x = X.read(b0 * h, b1 * h);
+    for (let b = b0; b < b1; b++) { let p = pk[b], e = 0; for (let i = (b - b0) * h, j = i + h; i < j; i++) { const v = x[i]; e += v * v; if (v > p) p = v; else if (-v > p) p = -v; } pk[b] = p; ms[b] += e / (h * CH.length); }
+  }
+  const out = [], W = 10;   // 20 blocks = 200 ms, centred
+  let acc = 0; for (let b = 0; b < Math.min(nb, W); b++) acc += ms[b];
+  for (let b = 0; b < nb; b++) {
+    if (b + W < nb) acc += ms[b + W]; if (b - W - 1 >= 0) acc -= ms[b - W - 1];
+    const cnt = Math.min(nb, b + W + 1) - Math.max(0, b - W), m = acc / cnt;
+    if (m > 1e-4 && pk[b] > 0) out.push(20 * mlog10(pk[b]) - 10 * mlog10(m));
+  }
+  return out.length ? Math.round(percentile(out, 0.95) * 100) / 100 : null;
 }
 
 // Full pipeline: analysis of input (and optional reference), decisions, render, analysis of the result.
@@ -1179,6 +1226,31 @@ export function masterTake(channels, fs, before, settings, ref, edit, onProgress
 export function masterTakeS(ctx, IN, fs, before, settings, ref, edit, onProgress) {
   let dec = decide(before, settings, ref || null);
   let r = renderS(ctx, IN, fs, dec, onProgress);
+  // E2E r3 M4 (owner 2026-12-10): "More punch" (settings.keepLoud, set by ask.js) never makes the master quieter. When the attack lift
+  // (transient shaper) leaves the master more than 0.3 LU under its target, it is rendered again with a third of the lift, then with
+  // none (the slower compressor attack stays); the first take within 0.3 LU – else the loudest – is kept. Without keepLoud nothing changes.
+  if (settings && settings.keepLoud && dec.shapeDb > 0.05) {
+    const sh0 = dec.shapeDb, clip0 = dec.clipMax / (1 - sh0 / 12);
+    let L = integratedFromHops(r.hops, fs);
+    for (const k of [1 / 3, 0]) {
+      if (L >= dec.lufs - 0.3) break;
+      const sh = Math.round(sh0 * k * 100) / 100, d2 = { ...dec, shapeDb: sh, clipMax: clip0 * (1 - sh / 12), shapeKept: sh0 };
+      const r2 = renderS(ctx, IN, fs, d2, onProgress), L2 = integratedFromHops(r2.hops, fs);
+      if (L2 > L + 0.05) { for (const X of r.channels) X.free(); dec = d2; r = r2; L = L2; } else for (const X of r2.channels) X.free();
+    }
+  }
+  // E2E r4 D: the same for "Less punch" (settings.keepLoud + dec.softDb): when the lower ceiling leaves the master more than 0.3 LU under its
+  // target, half of it, then none (the faster compressor attack stays); the first take within 0.3 LU – else the loudest – is kept
+  if (settings && settings.keepLoud && dec.softDb > 0.05) {
+    const sd0 = dec.softDb, tp0 = dec.tp + sd0;
+    let L = integratedFromHops(r.hops, fs);
+    for (const k of [0.5, 0]) {
+      if (L >= dec.lufs - 0.3) break;
+      const sd = Math.round(sd0 * k * 100) / 100, d2 = { ...dec, tp: tp0 - sd, softDb: sd, softKept: sd0 };
+      const r2 = renderS(ctx, IN, fs, d2, onProgress), L2 = integratedFromHops(r2.hops, fs);
+      if (L2 > L + 0.05) { for (const X of r.channels) X.free(); dec = d2; r = r2; L = L2; } else for (const X of r2.channels) X.free();
+    }
+  }
   // never quieter than the input when the target is above it (third review D4): the chain is replaced by gain plus the
   // limiter (EQ, tone and stereo stay), and the louder of the two masters is kept
   if (dec.lufs > before.lufs + 0.1) {

@@ -5,6 +5,7 @@ import { master, analyse, eqResponse } from '../dsp/master.js';
 import { resolveSettings } from '../dsp/presets.js';
 import { buildReport } from '../dsp/report.js';
 import { rng } from '../dsp/wav.js';
+import { BANDS } from '../dsp/analysis.js';
 
 function mix(fs = 44100, sec = 8, seed = 5, tilt = 0) {
   const r = rng(seed), n = fs * sec, L = new Float32Array(n), R = new Float32Array(n);
@@ -47,9 +48,12 @@ test('M1 + REF-12 (2026-12-08): reference strength 0 = the normal master\'s EQ, 
   assert.ok(f && f6 && f.reach > 0 && f.reach <= 1, 'decisions.refFit with the reach of the guard');
   assert.ok(f.gap1 < f.gapN && f6.gap1 < f.gapN + 1e-9 && f.gap1 <= f6.gap1 + 0.05, 'closer to the reference than the normal master, 100 % at least as close as 60 %');
   const resp = q => eqResponse(q, 44100, Array.from({ length: 112 }, (_, i) => 30 * 2 ** (i / 12)));
-  for (const v of resp(r1.decisions.corrective)) assert.ok(v >= -5.0 - 1e-6 && v <= 4.0 + 1e-6, `reference EQ within the stated caps (${v})`);
+  // steps audit 2026-12-09 (wip): the caps grow from 5 / 4 dB at 60 % (and below) to 10 / 8 dB at 100 %
+  for (const v of resp(r1.decisions.corrective)) assert.ok(v >= -10.0 - 1e-6 && v <= 8.0 + 1e-6, `reference EQ within the stated caps at 100 % (${v})`);
+  for (const v of resp(r6.decisions.corrective)) assert.ok(v >= -5.0 - 1e-6 && v <= 4.0 + 1e-6, `reference EQ within the stated caps at 60 % (${v})`);
   const rep = buildReport(r1).items.find(i => i.k === 'eq');
-  assert.match(rep.text, /capped at 5\.0 dB of cut and 4\.0 dB of boost/);
+  assert.match(rep.text, /capped at 10\.0 dB of cut and 8\.0 dB of boost/);
+  assert.match(buildReport(r6).items.find(i => i.k === 'eq').text, /capped at 5\.0 dB of cut and 4\.0 dB of boost/);
   assert.ok(!/\. every/.test(rep.text), 'no lower-case sentence start');
 });
 
@@ -108,4 +112,15 @@ test('M5: silence at the start/end is found, trimmed by the default rule and fad
   assert.ok(!trimDefault(findSilence([short], fs), fs), 'no silence, no trim');
   const y = [new Float32Array(fs * 4).fill(0.5)]; applyFades(y, fs, 1, 2);
   assert.equal(y[0][0], 0); assert.ok(Math.abs(y[0][fs / 2] - 0.25) < 1e-3); assert.equal(y[0][fs + 10], 0.5); assert.ok(y[0][y[0].length - 1] < 1e-6);
+});
+
+// ---------------------------------------------------------------- steps audit 2026-12-09 (wip): three bands keep the tone
+test('three-band compression keeps the tonal balance of the glue master: no 1/3-octave band above 100 Hz moves more than 1 dB', () => {
+  const song = mix(44100, 8, 7, 1), st = resolveSettings('balanced', 'auto', {});
+  const a = master(song, 44100, st, null), b = master(song, 44100, Object.assign({}, st, { multiband: true }), null);
+  assert.ok(b.stats.comp.bands && b.stats.comp.bands.length === 3, 'the three-band path ran');
+  const A = a.after.spectrum.bands, B = b.after.spectrum.bands, d = [];
+  for (let i = 0; i < BANDS.length; i++) if (BANDS[i] >= 100 && BANDS[i] <= 8000 && A[i] > -90) d.push(B[i] - A[i]);
+  d.sort((x, y) => x - y); const off = d[d.length >> 1];
+  for (let i = 0; i < BANDS.length; i++) if (BANDS[i] >= 100 && BANDS[i] <= 16000 && A[i] > -80) assert.ok(Math.abs(B[i] - A[i] - off) <= 1, `${Math.round(BANDS[i])} Hz: ${(B[i] - A[i] - off).toFixed(2)} dB`);
 });
