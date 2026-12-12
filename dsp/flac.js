@@ -2,6 +2,9 @@
 // per-frame choice of independent / left-side / right-side / mid-side stereo. Lossless: a FLAC decoder returns exactly
 // the integer samples given here. 16-bit output gets TPDF dither first (toInt16 in wav.js), 24-bit is rounded.
 // Format reference: https://xiph.org/flac/format.html (RFC 9639).
+// Frame headers carry an explicit sample-rate code (2026-12-12): Apple's decoder (CoreAudio = Safari/WebKit, Music,
+// QuickTime, Finder, iOS Files) finds only the first frame when the code is 0 ("get from STREAMINFO") and decodes 0 samples.
+// STREAMINFO carries the real min/max frame size and the MD5 of the PCM, as libFLAC writes them.
 import { rng } from './wav.js';
 
 const BS = 4096;
@@ -89,6 +92,44 @@ function writeSub(w, x, n, bps, pl, tmp) {
     a = e;
   }
 }
+// MD5 (RFC 1321) of the interleaved little-endian PCM, written for this file; integer maths only
+const MD5K = Int32Array.from([0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391], v => v | 0), MD5S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+class Md5 {
+  constructor() { this.h = Int32Array.of(0x67452301, 0xefcdab89 | 0, 0x98badcfe | 0, 0x10325476); this.blk = new Uint8Array(64); this.nb = 0; this.len = 0; this.x = new Int32Array(16); }
+  block(b, o) {
+    const x = this.x; for (let i = 0; i < 16; i++) x[i] = b[o + 4 * i] | (b[o + 4 * i + 1] << 8) | (b[o + 4 * i + 2] << 16) | (b[o + 4 * i + 3] << 24);
+    const h = this.h; let a = h[0], bb = h[1], c = h[2], d = h[3];
+    for (let i = 0; i < 64; i++) {
+      let f, g; const r = i >> 4;
+      if (r === 0) { f = (bb & c) | (~bb & d); g = i; } else if (r === 1) { f = (d & bb) | (~d & c); g = (5 * i + 1) & 15; }
+      else if (r === 2) { f = bb ^ c ^ d; g = (3 * i + 5) & 15; } else { f = c ^ (bb | ~d); g = (7 * i) & 15; }
+      const t = (a + f + MD5K[i] + x[g]) | 0, s = MD5S[(r << 2) | (i & 3)];
+      a = d; d = c; c = bb; bb = (bb + ((t << s) | (t >>> (32 - s)))) | 0;
+    }
+    h[0] += a; h[1] += bb; h[2] += c; h[3] += d;
+  }
+  update(u, n) {
+    let i = 0; this.len += n;
+    if (this.nb) { while (i < n && this.nb < 64) this.blk[this.nb++] = u[i++]; if (this.nb < 64) return; this.block(this.blk, 0); this.nb = 0; }
+    for (; i + 64 <= n; i += 64) this.block(u, i);
+    while (i < n) this.blk[this.nb++] = u[i++];
+  }
+  digest() {
+    const bits = this.len * 8, pad = new Uint8Array(((this.nb < 56 ? 56 : 120) - this.nb) + 8); pad[0] = 0x80;
+    for (let i = 0; i < 8; i++) pad[pad.length - 8 + i] = Math.floor(bits / Math.pow(2, 8 * i)) & 255;
+    const L = this.len; this.update(pad, pad.length); this.len = L;
+    const out = new Uint8Array(16); for (let i = 0; i < 16; i++) out[i] = (this.h[i >> 2] >>> (8 * (i & 3))) & 255; return out;
+  }
+}
+// frame-header sample-rate code (RFC 9639 9.1.2); 0 only for a rate no code can say
+function rateCode(fs) {
+  const c = { 88200: 1, 176400: 2, 192000: 3, 8000: 4, 16000: 5, 22050: 6, 24000: 7, 32000: 8, 44100: 9, 48000: 10, 96000: 11 }[fs];
+  if (c) return [c, 0, 0];
+  if (fs % 1000 === 0 && fs / 1000 < 256) return [12, fs / 1000, 8];
+  if (fs < 65536) return [13, fs, 16];
+  if (fs % 10 === 0 && fs / 10 < 65536) return [14, fs / 10, 16];
+  return [0, 0, 0];
+}
 function utf8num(w, v) {
   if (v < 0x80) { w.put(v, 8); return; }
   const bytes = []; let n = v, len = v < 0x800 ? 2 : v < 0x10000 ? 3 : v < 0x200000 ? 4 : 5;
@@ -102,15 +143,19 @@ export function encodeFlac(channels, fs, bits = 24, seed = 1) {
   const nc = channels.length, n = channels[0].length, full = Math.pow(2, bits - 1) - 1, r = rng(seed);
   const ints = channels.map(x => { const y = new Int32Array(n); for (let i = 0; i < n; i++) { let v = Math.round(x[i] * full + (bits === 16 ? r() - r() : 0)); y[i] = v > full ? full : v < -full - 1 ? -full - 1 : v; } return y; });
   const w = new Bits(Math.max(1 << 16, Math.round(n * nc * bits / 8 * 0.7)));
-  // header + STREAMINFO (min/max frame size and MD5 left 0 = unknown, allowed by the format)
+  // header + STREAMINFO (min/max frame size at byte 12, MD5 at byte 26: filled in at the end)
   w.put(0x664C, 16); w.put(0x6143, 16);
   w.put(0x80, 8); w.put(34, 24);
   w.put(BS, 16); w.put(BS, 16); w.put(0, 24); w.put(0, 24);
   w.put(fs >> 4, 16); w.put(fs & 15, 4); w.put(nc - 1, 3); w.put(bits - 1, 5); w.putBig(n, 36);
   for (let i = 0; i < 16; i++) w.put(0, 8);
   const tmp = new Int32Array(BS), A = new Int32Array(BS), B = new Int32Array(BS), S = new Int32Array(BS), M = new Int32Array(BS);
+  const [rc, rv, rb] = rateCode(fs), md5 = new Md5(), by = bits >> 3, pcm = new Uint8Array(BS * nc * by);
+  let fMin = 0, fMax = 0;
   for (let f = 0, start = 0; start < n; f++, start += BS) {
     const len = Math.min(BS, n - start);
+    for (let i = 0, k = 0; i < len; i++) for (let c = 0; c < nc; c++) { const v = ints[c][start + i]; for (let j = 0; j < by; j++) pcm[k++] = (v >> (8 * j)) & 255; }
+    md5.update(pcm, len * nc * by);
     // choose the channel assignment
     let assign = nc === 1 ? 0 : 1, subs;
     if (nc === 1) subs = [[ints[0].subarray(start, start + len), bits]];
@@ -124,14 +169,19 @@ export function encodeFlac(channels, fs, bits = 24, seed = 1) {
     if (nc > 2 || nc === 1) assign = nc - 1;
     w.align(); const h0 = w.pos;
     w.put(0x3FFE, 14); w.put(0, 1); w.put(0, 1);
-    w.put(len === BS ? 12 : 7, 4); w.put(0, 4);                 // block size code, sample rate from STREAMINFO
+    w.put(len === BS ? 12 : 7, 4); w.put(rc, 4);                // block size code, sample-rate code (explicit, see top)
     w.put(nc === 2 ? assign : nc - 1, 4); w.put(bits === 16 ? 4 : bits === 24 ? 6 : 0, 3); w.put(0, 1);
     utf8num(w, f);
     if (len !== BS) w.put(len - 1, 16);
+    if (rb) w.put(rv, rb);
     w.put(crc8(w.buf, h0, w.pos), 8);
     for (const [x, b, pl] of subs) writeSub(w, x, len, b, pl || plan(x, len, b, tmp), tmp);
     w.align();
     const c = crc16(w.buf, h0, w.pos); w.put(c >> 8, 8); w.put(c & 255, 8);
+    const fl = w.pos - h0; fMin = fMin ? Math.min(fMin, fl) : fl; fMax = Math.max(fMax, fl);
   }
-  return w.buf.slice(0, w.pos).buffer;
+  const out = w.buf.slice(0, w.pos);
+  for (let i = 0; i < 3; i++) { out[12 + i] = (fMin >> (16 - 8 * i)) & 255; out[15 + i] = (fMax >> (16 - 8 * i)) & 255; }
+  out.set(md5.digest(), 26);
+  return out.buffer;
 }

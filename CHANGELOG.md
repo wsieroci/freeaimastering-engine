@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.10 (2026-12-10) – engine sha256 ba733640002d
+## 2026.12.12 (2026-12-12) – engine sha256 02f5746eb8ad
+
+- FLAC files now play in Safari and Apple’s apps (Music, QuickTime, Finder, iPhone Files): every frame states its sample rate (before, Apple’s decoder read only the first tenth of a second and Safari none of it) and the file carries its frame sizes and the MD5 checksum of the audio, so flac -t verifies it. The samples are the same as before; every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-10
 
 - “Less punch” no longer makes the master louder: it keeps the loudness target and puts the true-peak ceiling 1 dB lower, so the limiter rounds the peaks at the same loudness (8 test songs: was +0.3 to +1.7 LU louder, now within 0.2 LU of the master before, crest up to 1.2 dB lower; where a lower ceiling would cost loudness it is held back). “More punch” now reports the attack lift measured in the master, or that nothing changed. Every other master is unchanged: every render of the 64-song set is identical.
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
