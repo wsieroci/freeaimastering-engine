@@ -95,6 +95,15 @@ const res = master(channels, fs, resolveSettings('balanced', 'rock', { target: '
 // res.channels (Float32Array per channel), res.before / res.after (LUFS, true peak, LRA, spectrum), res.decisions, res.stats
 ```
 
+## Compared with Matchering
+
+[Matchering](https://github.com/sergree/matchering) (GPLv3, Python) is the best-known open-source automatic mastering tool.
+It needs a reference track and matches your mix to it (RMS, frequency response, peak level, stereo width). This engine
+works without a reference: it aims at tonal ranges measured from released tracks and at a loudness target you choose
+(-16 to -9 LUFS), and it can also match a reference track (the website's reference mastering uses that). Other differences:
+it runs in the browser as well as in Node, has no dependencies, is MIT-licensed, limits true peaks (BS.1770 oversampled)
+and writes a report of every decision. Matchering is a good choice if you work in Python and always have a reference.
+
 ## Tests and quality checks
 
 ```
