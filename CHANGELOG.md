@@ -2,7 +2,12 @@
 
 The date is the day the engine was measured on the 64-song quality gate (31 tuning songs + 33 held-out songs, licensed CC BY/CC0 from the Free Music Archive). Numbers per round are on https://www.freeaimastering.com/how-ai-mastering-works#changelog.
 
-## 2026.12.12 (2026-12-12) – engine sha256 02f5746eb8ad
+## 2026.12.20 (2026-12-20) – engine sha256 416ba6de129b
+
+- New on request: “More even sections”. A slow volume ride before the compression raises quiet sections and lowers loud ones a little; the loudness target stays. In three uneven test songs the spread between loud and quiet sections went from 7.6 to 2.9, from 14.4 to 7.5 and from 5.7 to 1.8 LU at the same −11 LUFS. Every other master is unchanged: every render of the 64-song set is identical.
+- Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs
+
+## 2026-12-12
 
 - FLAC files now play in Safari and Apple’s apps (Music, QuickTime, Finder, iPhone Files): every frame states its sample rate (before, Apple’s decoder read only the first tenth of a second and Safari none of it) and the file carries its frame sizes and the MD5 checksum of the audio, so flac -t verifies it. The samples are the same as before; every render of the 64-song set is identical.
 - Real songs on target: −14 55/64 · −11 46/64 · −9 41/64 · 0 true-peak overs

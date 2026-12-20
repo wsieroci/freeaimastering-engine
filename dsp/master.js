@@ -398,7 +398,7 @@ export function decide(an, s, ref) {
   const d = { corrective, tone, hp, corr, target, dev, excess, profile: ref ? null : prof.key, profileN: ref ? null : prof.n, glue: Math.round(glue * 100) / 100, zeroPhase, ratio: s.ratio, attackMs, releaseMs: comp11 ? GLUE_RELEASE_11 : GLUE_RELEASE + (1 - s.punch) * 100, glueRmsMs: GLUE_RMS_MS, shapeDb,
     lufs, tp: softDb ? s.tp - softDb : s.tp, ...(softDb ? { softDb } : {}), monoBass: an.channels > 1 && (s.monoBass === true || (s.monoBass !== false && autoMono)), autoMono: autoMono && s.monoBass !== true, monoFreq: s.monoFreq || 120, width,
     limRelease: s.limRelease, maxLimGr: (dynCls ? Math.min(s.maxLimGr, DYN_LIM) : s.maxLimGr) * (s.limScale ?? 1), ...(dynCls && s.limSingle === undefined ? { limSingle: Math.min(s.maxLimGr, DYN_LIM) + 2 } : {}), multiband: !!s.multiband, plr, reference: !!ref, genre: s.genre, mastered, clipped, scHz: comp11 ? GLUE_SC_11 : 90, limSlow: comp11 ? LIM_SLOW_11 : null,
-    clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6),
+    clipMax, fastGr: light || clipped || refL || tr ? 0 : (s.fastGrOv ?? bud.fast), fastRange: s.fastRangeOv ?? (cls === 'drums' && lufs >= -9.05 ? FAST_RANGE_LOUD : FAST_RANGE), lowMax: light || refL || tr ? 0 : (s.lowMaxOv ?? bud.low), levMax: light || tr ? 0 : (s.levMaxOv ?? bud.levMax), levRatio: s.levRatio ?? 0.75, gateLoDb: bud.gateLoDb, gateHiDb: bud.gateHiDb, clipWMin: s.clipWMin ?? bud.wMin, rescueClip: light || clipped || refL || tr ? 0 : (s.rescueClipOv ?? bud.rescue), rescueWMin: s.rescueWMinOv ?? bud.rescueWMin, keepBass: s.keepBass !== false && !light && !tr, cls, dynCls: tr ? null : dynCls, atTarget, limitedBelow, transparent: tr, glueRange: dynCls ? GLUE_RANGE / 2 : GLUE_RANGE, askNote: s.askNote || '', deess: clamp(+s.deess || 0, 0, 6), ...(+s.even > 0 ? { even: clamp(+s.even, 0, EVEN_MAX) } : {}),
     refLoud: refL, refStrength: ref ? refK : null, refFit: refFit ? { reach: refFit.reach, gap0: refFit.gap0, gapN: refFit.gapN, gapF: refFit.gapF, gap1: refFit.gap1 } : null, refLufs: ref ? ref.lufs : null, refCaps: ref ? refCapsFor(refK * eqK) : null, eqCaps: ref && refK * eqK > 0 ? refCapsFor(refK * eqK) : PROFILE_CAPS };
   return applyStage(applyClean(d, s), stg, eqK);
 }
@@ -604,6 +604,8 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
   const ch = IN.map(X => { const Y = ctx.alloc(n); each((s, e) => { const b = Y.buf(s, e); b.set(X.read(s, e)); Y.write(s, b); }); return Y; });
   // 1) clean-up high-pass + corrective EQ + tone
   eqStageS(ctx, ch, fs, dec, onProgress);
+  // 1a) "Even out the parts" (only when asked for: dec.even, 2026-12-20): a slow ride between the song's sections, before any compression
+  const even = dec.even > 0.05 ? evenS(ctx, ch, fs, dec.even) : null;
   // 1b) de-esser (only when asked for: dec.deess = range in dB; idle samples stay bit-identical)
   const deess = dec.deess > 0.05 ? deEssS(ctx, ch, fs, dec.deess) : null;
   // tonal balance after the EQ = what the dynamics must not change (used to keep the bass, step 4d)
@@ -1042,7 +1044,7 @@ export function renderS(ctx, IN, fs, dec, onProgress) {
   const missDb = Lout - dec.lufs;
   const smOut = smRef !== null && widthFix ? sideMidDbS(ctx, out) - smRef : smDrift;
   for (const X of ch) X.free(); P0.free(); scratch.free(); if (scratch2) scratch2.free();
-  return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, shape, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
+  return { channels: out, hops, tpLin: tpOut, spectrum: specOut, stats: { comp, deess, even, shape, clip, lev, low, bassComp, topComp, limMaxGr: lim.maxGr, limAvgGr: lim.avgGrActive, limFrac: lim.fracLimited, limP999, preGainDb: 20 * mlog10(g), capped,
     gainCapped: capped && g >= gMax * 0.999, lufsOut: Lout, missDb, iters, tpOut: toDb(tpOut), ceilingDb: toDb(ceiling), bestClean: capped ? Lout : null,
     widthFix, smDrift, smOut, limSlow: slowKept, stdLufs } };
 }
@@ -1096,6 +1098,44 @@ function bassRise(pre, post) {
   let e0 = 0, e1 = 0; for (let b = 0; b < BANDS.length; b++) if (BANDS[b] >= 45 && BANDS[b] <= 130 && pre[b] > -90) { e0 += mpow(10, pre[b] / 10); e1 += mpow(10, (post[b] - off) / 10); }
   const en = e0 > 0 && e1 > 0 ? 10 * mlog10(e1 / e0) : 0;
   return Math.min(en, bassLoss(pre, post));
+}
+// "Even out the parts" (2026-12-20; a visitor asked 10 times in an hour: "some parts sound louder than others"): the loudness of the song's
+// sections (K-weighted, 3 s around every moment) is moved toward the song's middle level – quiet sections up by at most `a` dB, loud ones down by
+// at most 0.6 a, EVEN_RATIO of the way, differences under EVEN_DEAD dB stay. Slow (Gaussian, sigma 1 s), one gain for all channels, so beats,
+// tone and stereo stay. Near-silence (more than 18-24 dB under the middle) is never raised, and a fade-in / fade-out keeps its shape: from the
+// edge of the fade on the gain is held. In place. Returns { up, down (largest moves, dB), rangeB, rangeA (P90 - P10 of the 3 s loudness) }.
+export const EVEN_MAX = 7, EVEN_RATIO = 0.8, EVEN_DEAD = 0.75;
+export function evenS(ctx, CH, fs, a) {
+  const none = { up: 0, down: 0, rangeB: 0, rangeA: 0 }, hops = hopEnergiesS(ctx, CH, fs), { sums, hop } = hops, nh = sums.length, n = CH[0].n;
+  if (nh < 100) return none;   // under 10 s there are no sections
+  const W = 15, win = src => { const o = new Float64Array(nh); let s = 0, w = 0; for (let k = 0; k < Math.min(nh, W); k++) { s += src[k]; w++; }
+    for (let h = 0; h < nh; h++) { if (h + W < nh) { s += src[h + W]; w++; } if (h - W - 1 >= 0) { s -= src[h - W - 1]; w--; } o[h] = -0.691 + 10 * mlog10(Math.max(s, 1e-30) / (w * hop)); } return o; };
+  const st = win(sums), I0 = integratedFromHops(hops, fs), act = v => v > I0 - 20 && v > -70;
+  const idx = []; for (let h = 0; h < nh; h++) if (act(st[h])) idx.push(h);
+  if (idx.length < 50) return none;
+  const q = (v, p) => { const g = idx.map(h => v[h]).sort((x, y) => x - y); return g[Math.min(g.length - 1, Math.floor(g.length * p))]; };
+  const ref = q(st, 0.6), up = new Float64Array(nh);
+  for (let h = 0; h < nh; h++) {
+    const d = ref - st[h], x = Math.sign(d) * Math.max(0, Math.abs(d) - EVEN_DEAD) * EVEN_RATIO;
+    up[h] = x > 0 ? clamp((st[h] - (ref - 24)) / 6, 0, 1) * Math.min(a, x) : Math.max(-0.6 * a, x);
+  }
+  // a fade at either end: inward from the edge the level climbs (no new maximum for 3 s = the fade begins there); 12 dB or more = a fade, and the
+  // gain where it begins is held to the edge
+  const fade = (from, step) => { let e = from, m = st[from]; for (let h = from; h >= 0 && h < nh && Math.abs(h - e) <= 30; h += step) if (st[h] > m + 0.3) { m = st[h]; e = h; }
+    if (m - st[from] < 12) return; for (let h = e; h !== from - step; h -= step) up[h] = Math.min(up[h], Math.max(0, up[e])); };
+  fade(nh - 1, -1); fade(0, 1);
+  const S = 10, ker = []; for (let k = -3 * S; k <= 3 * S; k++) ker.push(mexp(-0.5 * (k / S) ** 2));
+  const g = new Float64Array(nh); for (let h = 0; h < nh; h++) { let v = 0, w = 0; for (let k = -3 * S; k <= 3 * S; k++) { const j = h + k; if (j < 0 || j >= nh) continue; v += ker[k + 3 * S] * up[j]; w += ker[k + 3 * S]; } g[h] = v / w; }
+  let mu = 0, md = 0; for (const h of idx) { if (g[h] > mu) mu = g[h]; if (-g[h] > md) md = -g[h]; }
+  if (Math.max(mu, md) < 0.1) return none;
+  const lin = Float64Array.from(g, v => mpow(10, v / 20));
+  for (const X of CH) for (let s = 0; s < n; s += ctx.BL) {
+    const e = Math.min(n, s + ctx.BL), x = X.read(s, e);
+    for (let i = s; i < e; i++) { const t = i / hop - 0.5, h0 = Math.max(0, Math.min(nh - 1, Math.floor(t))), h1 = Math.min(nh - 1, h0 + 1), f = clamp(t - h0, 0, 1); x[i - s] *= lin[h0] + (lin[h1] - lin[h0]) * f; }
+    X.write(s, x);
+  }
+  const a2 = win(Float64Array.from(sums, (v, h) => v * mpow(10, g[h] / 10)));
+  return { up: mu, down: md, rangeB: q(st, 0.9) - q(st, 0.1), rangeA: q(a2, 0.9) - q(a2, 0.1) };
 }
 // Leveller: slow gain riding that raises quiet passages toward the loud sections (never above them, never the noise
 // floor), only as much as needed to gain `needDb` of integrated loudness, at most maxDb. Works on 100 ms K-weighted
