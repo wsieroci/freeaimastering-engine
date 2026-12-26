@@ -13,12 +13,12 @@ Version 2026.12.20 · engine sha256 `416ba6de129b` (the hash the website prints 
 [freeaimastering.com](https://www.freeaimastering.com/) runs this engine in the browser tab. The song is not uploaded to be
 mastered: decoding, analysis, mastering and playback happen on your device.
 
-- **Free:** mastering and listening without an account and without a limit. You can download 1 song a day: the first one
-  as MP3 320 kbps without an account, after that with a free account (Google, or your e-mail address and a 6-digit
-  code – no password, no payment) as MP3 (320 kbps or V0), 16-bit WAV, and AAC or Opus where the browser has the
-  encoder. The LUFS meter, mix check and other measuring tools need no account.
-- **Pro (optional):** $9.99 a month, $79 a year, or $199 once (lifetime, for the first 100 buyers). It removes the daily
-  limits and adds 24-bit and 32-bit float WAV, FLAC, the release pack and a CD image. Current prices and limits:
+- **Free:** mastering and listening without an account and without a limit. You can download 1 song a day: as MP3
+  320 kbps without an account, or in any other format (16-, 24- or 32-bit WAV, FLAC, AAC …) with a free account
+  (Google, or your e-mail address and a 6-digit code – no password, no payment). The LUFS meter, mix check and other
+  measuring tools need no account.
+- **Pro (optional):** $5 a month, $39 a year, or $199 once (lifetime, for the first 100 buyers). It removes the daily
+  limit and adds whole albums and batches, the release pack and a CD image. Current prices and limits:
   [freeaimastering.com/pro](https://www.freeaimastering.com/pro).
 - **What can leave the device:** only what you choose to send – a share link you make, or a song you save to
   "My songs" (the site's private cloud library). Mastering itself never needs either.
