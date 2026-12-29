@@ -13,13 +13,13 @@ Version 2026.12.20 · engine sha256 `416ba6de129b` (the hash the website prints 
 [freeaimastering.com](https://www.freeaimastering.com/) runs this engine in the browser tab. The song is not uploaded to be
 mastered: decoding, analysis, mastering and playback happen on your device.
 
-- **Free:** mastering and listening without an account and without a limit. You can download 1 song a day: as MP3
-  320 kbps without an account, or in any other format (16-, 24- or 32-bit WAV, FLAC, AAC …) with a free account
-  (Google, or your e-mail address and a 6-digit code – no password, no payment). The LUFS meter, mix check and other
-  measuring tools need no account.
-- **Pro (optional):** $5 a month, $39 a year, or $199 once (lifetime, for the first 100 buyers). It removes the daily
-  limit and adds whole albums and batches, the release pack and a CD image. Current prices and limits:
+- **Free:** mastering and listening to the whole song, without an account and without a limit. The LUFS meter, mix check
+  and other measuring tools need no account either.
+- **Pro:** $5 a month, cancel any time. Downloading what you make on the site (every format, whole albums and batches,
+  stems, the release pack, a CD image) is part of Pro. It is the only plan. Details:
   [freeaimastering.com/pro](https://www.freeaimastering.com/pro).
+- **This repository:** the engine itself is MIT and free, also for writing files: run it on your own computer with
+  the command line below.
 - **What can leave the device:** only what you choose to send – a share link you make, or a song you save to
   "My songs" (the site's private cloud library). Mastering itself never needs either.
 
@@ -37,11 +37,11 @@ You do not have to take our word for it:
    `www.plainreplay.com` (page clicks and scrolling, run by the same operator; it never records audio – block it and the
    site works the same). No request carries your audio; the request sizes stay small however big your song is.
 2. **Offline.** Open the site once, then turn on airplane mode (or disconnect Wi-Fi) and master a song: it still works,
-   because the engine runs in the tab (a service worker keeps the app for offline use). Downloads check the free account
-   online (a device that signed in before can still save offline).
+   because the engine runs in the tab (a service worker keeps the app for offline use). Downloads need Pro, and
+   the page checks that online.
 3. **Same engine, same output.** The site prints this engine's hash in its
-   [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec). Master a WAV in the studio with a
-   16-bit WAV download, copy its recall string, and run `node bin/fam-master.mjs mix.wav master.wav --recall <string>`
+   [specification](https://www.freeaimastering.com/how-ai-mastering-works#spec). Master a WAV in the studio, save it
+   as 16-bit WAV (Pro), copy its recall string, and run `node bin/fam-master.mjs mix.wav master.wav --recall <string>`
    here: the audio data is bit-identical (the website only adds tags around it). Compare the decoded audio, e.g.
    `ffmpeg -i site.wav -map 0:a -f md5 -` and the same for `master.wav`.
 
